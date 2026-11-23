@@ -34,7 +34,7 @@ toml = { version = "0.8", features = ["preserve_order"] }
 quick-xml = "0.42"
 similar = "2"
 qrcode = { version = "0.14", default-features = false, features = ["image", "svg"] }
-rqrr = "0.9"
+rqrr = "0.11"
 vtracer = "0.6"
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "std"] }
 getrandom = "0.3"
