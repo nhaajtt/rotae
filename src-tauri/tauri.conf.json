@@ -42,7 +42,8 @@
     "shortDescription": "Shift + drag any file to convert, compress, edit and share it",
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
       }
     },
     "linux": {
