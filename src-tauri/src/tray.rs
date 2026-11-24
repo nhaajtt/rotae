@@ -51,7 +51,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id("main")
-        .icon(app.default_window_icon().cloned().expect("icon"))
+        .icon(tauri::include_image!("icons/tray.png"))
         .tooltip("Rotae")
         .menu(&build_menu(app)?)
         .show_menu_on_left_click(true)

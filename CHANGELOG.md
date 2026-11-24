@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New app icon: a purple periodic-table tile, "Ro".
+
 ## 1.2.1
 
 ### Safer

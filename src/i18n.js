@@ -184,7 +184,7 @@ const VI = {
 
   // welcome
   Welcome: 'Chào mừng', 'Rotae is ready': 'Rotae đã sẵn sàng',
-  'It runs quietly in the system tray (the chameleon by the clock). There is no window to keep open.': 'App chạy ngầm ở khay hệ thống (con tắc kè hoa cạnh đồng hồ). Không cần giữ cửa sổ nào mở.',
+  'It runs quietly in the system tray (the purple Ro tile by the clock). There is no window to keep open.': 'App chạy ngầm ở khay hệ thống (biểu tượng ô Ro màu tím cạnh đồng hồ). Không cần giữ cửa sổ nào mở.',
   'So the wheel is always there when you drag.': 'Để vòng thao tác luôn sẵn sàng khi bạn kéo file.', 'Video and audio': 'Video và âm thanh',
   'Needs the free FFmpeg add-on (≈90 MB, official Windows build). You can also do this later in Settings.': 'Cần tiện ích FFmpeg miễn phí (≈90 MB, bản Windows chính thức). Bạn cũng có thể làm sau trong Cài đặt.',
   'Got it, let me try': 'Đã hiểu, thử ngay',

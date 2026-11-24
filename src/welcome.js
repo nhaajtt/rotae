@@ -35,7 +35,7 @@ addView({
           h('div', { class: 'demo-cursor' }),
         ),
         h('h1', {}, 'Rotae is ready'),
-        h('p', { class: 'sub' }, 'It runs quietly in the system tray (the chameleon by the clock). There is no window to keep open.'),
+        h('p', { class: 'sub' }, 'It runs quietly in the system tray (the purple Ro tile by the clock). There is no window to keep open.'),
       ),
     );
     root.append(h('div', { class: 'steps3' }, STEPS.map(([n, t, d]) => h('div', { class: 'card glass' }, h('span', { class: 'n' }, n), h('b', {}, t), h('p', { class: 'muted' }, d)))));
