@@ -31,13 +31,15 @@ def text_center(d, cx, cy, s, f, fill):
     d.text((cx - (l + r) / 2, cy - (t + b) / 2), s, font=f, fill=fill)
 
 
-def render(size):
+def render(size, bleed=False):
+    # bleed: full square with no margin or rounded corners, for a layer the OS masks itself
     n = size * SS
     small = size < 64
     full = size >= 256
-    m = n * (0.03 if small else 0.06)          # outer margin
+    m = 0 if bleed else n * (0.03 if small else 0.06)          # outer margin
     w = n - 2 * m
     rad = w * (0.20 if small else 0.22)
+    outer = 0 if bleed else rad
 
     # gradient fill, diagonal
     g = 64
@@ -49,7 +51,7 @@ def render(size):
             gp[x, y] = tuple(round(TOP[i] + (BOTTOM[i] - TOP[i]) * t) for i in range(3)) + (255,)
     grad = grad.resize((n, n), Image.BICUBIC)
     mask = Image.new("L", (n, n), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([m, m, n - m, n - m], rad, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle([m, m, n - m, n - m], outer, fill=255)
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     img.paste(grad, (0, 0), mask)
 
@@ -115,7 +117,7 @@ def repo(out):
     px(1024).save(root / "brand" / "icon.png")
     px(256).save(root / "docs" / "media" / "logo.png")
     px(128).save(root / "website" / "favicon.png")
-    px(1024).save(root / "mac" / "Resources" / "AppIcon.icon" / "Assets" / "tile.png")
+    render(1024, bleed=True).save(root / "mac" / "Resources" / "AppIcon.icon" / "Assets" / "tile.png")
 
 
 if __name__ == "__main__":
