@@ -1,283 +1,187 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rotae: drag a file, hold Shift, done</title>
-<meta name="description" content="Drag any file and hold Shift: a wheel of actions opens around it. Convert, shrink videos to 8 MB, sign PDFs, copy text from scans, catch fake files, send to your phone. Free and offline, for Windows, Mac and Linux." />
-<meta property="og:title" content="Rotae" />
-<meta property="og:description" content="Drag a file, hold Shift, done. Free and offline, for Windows, Mac and Linux." />
-<meta property="og:image" content="/media/intro-poster.jpg" />
-<meta name="twitter:card" content="summary_large_image" />
-<meta name="theme-color" content="#0b0d14" />
-<link rel="icon" href="/favicon.png" />
-<link rel="preload" href="/fonts/Geist-100-900-latin.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="preload" href="/fonts/DepartureMono-Regular.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="stylesheet" href="/style.css" />
-<script src="/theme.js"></script>
+<meta name="description" content="Rotae opens a wheel of actions around the file you are dragging: convert, shrink, cut out, read text, send to your phone. Free, for Windows, Mac and Linux.">
+<meta property="og:title" content="Rotae: drag a file, hold Shift, done">
+<meta property="og:description" content="A wheel of actions opens around the file you are dragging. Free, and everything runs on your computer.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rotae.nhaajt.com/">
+<meta property="og:image" content="https://rotae.nhaajt.com/pictures/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#d6d6d5">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="preload" href="fonts/wix-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/site.css">
+<script src="js/early.js"></script>
+<script type="module" src="js/page.js"></script>
 </head>
 <body>
-<a class="skip-link" href="#main-content">Skip to content</a>
-<div class="g-sky" aria-hidden="true"><i></i><i></i><i></i></div>
-<div class="lab-body" id="top">
-  <header class="hdr">
-    <a class="g-brand" href="#top"><img src="/favicon.png" alt="" width="24" height="24" /><span>Rotae</span></a>
-    <div class="hdr-right">
-      <button type="button" class="hdr-cmd hide-sm" id="jumpOpen" title="Jump to… (Ctrl+K)"><span data-vi="Đi tới">Jump to</span><span class="hdr-cmd-keys" aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></span></button>
-      <span class="hdr-cmd hdr-seg" role="group" aria-label="Language"><button data-lang="vi">VI</button><button data-lang="en">EN</button></span>
-      <button id="theme" class="hdr-terminal is-plain" aria-label="Toggle dark mode">◐</button>
-      <a class="hdr-terminal is-plain hide-sm" href="https://github.com/nhaajtt/rotae" target="_blank" rel="noopener" aria-label="GitHub"><svg class="gh" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg></a>
-      <a id="hdr-dl" class="hdr-terminal desk-only" href="https://github.com/nhaajtt/rotae/releases/latest" aria-label="Download" title="Download"><span aria-hidden="true">&gt;</span><span class="hdr-terminal-cursor" aria-hidden="true">_</span></a>
+<a class="skip" href="#install"><span lang="en">Skip to install</span><span lang="vi">Tới phần cài đặt</span></a>
+<header>
+  <a class="mark" href="./"><img src="favicon.png" alt="" width="36" height="36">Rotae</a>
+  <nav>
+    <a href="#kinds-title"><span lang="en">What it does</span><span lang="vi">Làm được gì</span></a>
+    <a href="#questions"><span lang="en">Questions</span><span lang="vi">Hỏi đáp</span></a>
+    <a href="#feedback"><span lang="en">Feedback</span><span lang="vi">Góp ý</span></a>
+    <a href="https://github.com/nhaajtt/rotae">GitHub</a>
+    <button id="language" type="button" lang="vi">Tiếng Việt</button>
+  </nav>
+</header>
+<main>
+  <section class="stage" id="top">
+    <div class="pin" id="pin">
+      <canvas id="glass" aria-hidden="true"></canvas>
+      <img class="still" id="still" src="pictures/zenit-1200.webp" srcset="pictures/zenit-1200.webp 1200w, pictures/zenit.webp 2400w" sizes="(max-aspect-ratio: 9/10) 180vw, 110vw" width="2400" height="1600" alt="A Zenit-B film camera under a wheel of glass that shows eight versions of the photo" fetchpriority="high" draggable="false">
+      <div class="hello" id="hello">
+        <h1><span lang="en">Drag a file.<br>Hold Shift. Done.</span><span lang="vi">Kéo một file.<br>Giữ Shift. Xong.</span></h1>
+        <p><span lang="en">Rotae opens a wheel around the file you are dragging. Drop it on what you want: cut out, shrink, convert, sign.</span><span lang="vi">Rotae mở một vòng tròn quanh file bạn đang kéo. Thả vào việc bạn muốn: tách nền, nén, đổi định dạng, ký.</span></p>
+        <div class="get"><a class="button" id="get" href="#install"><span lang="en">Download</span><span lang="vi">Tải về</span></a><a class="button second" href="https://github.com/nhaajtt/rotae"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg><span lang="en">Source on GitHub</span><span lang="vi">Mã nguồn GitHub</span></a></div>
+        <p class="note"><span lang="en">Free, for Windows, Mac and Linux.</span><span lang="vi">Miễn phí, cho Windows, Mac và Linux.</span></p>
+      </div>
+      <div class="wheel" id="wheel">
+        <div class="hub"><img id="hub-pic" src="pictures/zenit-1200.webp" width="1200" height="800" alt=""><b id="hub-name" translate="no">zenit.jpg</b><span id="hub-text"></span></div>
+        <div id="labels" role="group" data-attr="aria-label" data-en="Try an action on the photo" data-vi="Thử một việc trên tấm ảnh">
+        <button type="button" data-en="To SVG" data-vi="Sang SVG" data-out="zenit.svg" data-size="1.3 MB"><span lang="en">To SVG</span><span lang="vi">Sang SVG</span></button>
+        <button type="button" data-en="Add BG" data-vi="Thêm nền" data-out="zenit With Background.png" data-size="3.6 MB"><span lang="en">Add BG</span><span lang="vi">Thêm nền</span></button>
+        <button type="button" data-en="Watermark" data-vi="Watermark" data-out="zenit Watermarked.jpg" data-size="801 KB"><span lang="en">Watermark</span><span lang="vi">Watermark</span></button>
+        <button type="button" data-en="Resize 50%" data-vi="Đổi cỡ 50%" data-out="zenit 50%.jpg" data-size="166 KB"><span lang="en">Resize 50%</span><span lang="vi">Đổi cỡ 50%</span></button>
+        <button type="button" data-en="Redact" data-vi="Che" data-out="zenit Redacted.jpg" data-size="771 KB"><span lang="en">Redact</span><span lang="vi">Che</span></button>
+        <button type="button" data-en="Compress" data-vi="Nén" data-out="zenit Compressed.jpg" data-size="145 KB"><span lang="en">Compress</span><span lang="vi">Nén</span></button>
+        <button type="button" data-en="Rotate 180°" data-vi="Xoay 180°" data-out="zenit Rotated.jpg" data-size="790 KB"><span lang="en">Rotate 180°</span><span lang="vi">Xoay 180°</span></button>
+        <button type="button" data-en="Remove BG" data-vi="Xoá nền" data-out="zenit No background.png" data-size="3.7 MB"><span lang="en">Remove BG</span><span lang="vi">Xoá nền</span></button>
+        </div>
+      </div>
+      <div class="carry" id="carry" aria-hidden="true"><img src="pictures/zenit-1200.webp" width="1200" height="800" alt=""><svg viewBox="0 0 24 24"><path d="M4 2l15 11.2-6.6.9 3.9 7-2.9 1.5-3.8-7L4 20z"/></svg><kbd>Shift</kbd></div>
+      <div class="toast" id="toast" role="status"><span id="toast-text"></span><button type="button" id="undo"><span lang="en">Undo</span><span lang="vi">Hoàn tác</span></button></div>
+      <div id="tags" aria-hidden="true" translate="no"><span><b>zenit.jpg</b> 828 KB</span><span><b>zenit No background.png</b> 3.7 MB</span><span><b>thumbnail.jpg</b> 12 KB</span><span><b>thumbnail 4x.jpg</b> 143 KB</span><span><b>page 41.jpg</b> 753 KB</span><span><b>page 41 text.txt</b> 2.9 KB</span><span><b>zenit.mp4</b> 23.0 MB</span><span><b>zenit 8 MB.mp4</b> 8.0 MB</span><span><b>roll 12.csv</b> 356 bytes</span><span><b>roll 12.json</b> 1.1 KB</span><span><b>invoice.pdf</b> 18.7 MB</span><span><b>invoice.pdf.exe</b> <span lang="en">Windows program</span><span lang="vi">chương trình Windows</span></span></div>
+      <div class="files">
+        <article class="file" data-en="Remove BG" data-vi="Xoá nền">
+          <h2><span lang="en">Cut out in one drop</span><span lang="vi">Thả một lần, nền biến mất</span></h2><p><span lang="en">The model runs on your own computer. There is nothing to upload, and no account to make.</span><span lang="vi">Mô hình chạy ngay trên máy bạn. Không phải tải gì lên, cũng không cần tài khoản.</span></p>
+          <div class="pair"><figure><img src="pictures/zenit-1200.webp" width="1200" height="800" alt="" loading="lazy"><figcaption>zenit.jpg, 828 KB</figcaption></figure><figure><img src="pictures/zenit-cut.webp" width="1500" height="1000" alt="" loading="lazy"><figcaption>zenit No background.png, 3.7 MB</figcaption></figure></div>
+        </article>
+        <article class="file" data-en="Upscale 4×" data-vi="Phóng to 4×">
+          <h2><span lang="en">Small pictures, four times larger</span><span lang="vi">Ảnh nhỏ, to lên gấp bốn</span></h2><p><span lang="en">This one was 240 by 160 pixels, the size of a thumbnail. It came out at 960 by 640.</span><span lang="vi">Tấm này vốn chỉ 240 × 160 pixel, cỡ ảnh thu nhỏ. Ra lò thành 960 × 640.</span></p>
+          <div class="pair"><figure><img src="pictures/lens.png" width="240" height="160" alt="" loading="lazy"><figcaption>thumbnail.jpg, 12 KB</figcaption></figure><figure><img src="pictures/lens-4x.webp" width="960" height="640" alt="" loading="lazy"><figcaption>thumbnail 4x.jpg, 143 KB</figcaption></figure></div>
+        </article>
+        <article class="file" data-en="Copy text" data-vi="Lấy chữ">
+          <h2><span lang="en">Text out of a page from 1892</span><span lang="vi">Lấy chữ từ trang sách năm 1892</span></h2><p><span lang="en">Scans, screenshots and photos of signs become words you can copy. It works without a connection.</span><span lang="vi">Bản scan, ảnh chụp màn hình, ảnh biển hiệu đều thành chữ chép được. Không cần mạng.</span></p>
+          <div class="pair"><figure><img src="pictures/page.webp" width="1440" height="960" alt="" loading="lazy"><figcaption>page 41.jpg, 753 KB</figcaption></figure><figure><img src="pictures/page-text.webp" width="1440" height="960" alt="" loading="lazy"><figcaption>page 41 text.txt, 2.9 KB</figcaption></figure></div>
+        </article>
+        <article class="file" data-en="Fit 8 MB" data-vi="Vừa 8 MB">
+          <h2><span lang="en">Videos that fit the limit</span><span lang="vi">Video vừa đúng giới hạn</span></h2><p><span lang="en">Pick 8, 10, 25 or 50 MB and Rotae works out the rest. This clip went from 23.0 MB to 8.0 MB.</span><span lang="vi">Chọn 8, 10, 25 hay 50 MB, phần còn lại Rotae tự tính. Đoạn phim này từ 23.0 MB xuống còn 8.0 MB.</span></p>
+          <div class="pair"><figure><img src="pictures/zenit-film.webp" width="1920" height="1080" alt="" loading="lazy"><figcaption>zenit.mp4, 23.0 MB</figcaption></figure><figure><img src="pictures/zenit-film.webp" width="1920" height="1080" alt="" loading="lazy"><figcaption>zenit 8 MB.mp4, 8.0 MB</figcaption></figure></div>
+        </article>
+        <article class="file" data-en="JSON" data-vi="JSON">
+          <h2><span lang="en">Tables into JSON, and back</span><span lang="vi">Bảng thành JSON, và ngược lại</span></h2><p><span lang="en">CSV, JSON, YAML, TOML and XML. Word into PDF, iPhone HEIC into JPG, camera RAW into PNG. The original is never changed.</span><span lang="vi">CSV, JSON, YAML, TOML và XML. Word sang PDF, HEIC của iPhone sang JPG, RAW sang PNG. File gốc không bao giờ bị sửa.</span></p>
+          <div class="pair"><figure><img src="pictures/roll.webp" width="1440" height="960" alt="" loading="lazy"><figcaption>roll 12.csv, 356 bytes</figcaption></figure><figure><img src="pictures/roll-json.webp" width="1440" height="960" alt="" loading="lazy"><figcaption>roll 12.json, 1.1 KB</figcaption></figure></div>
+        </article>
+        <article class="file" data-en="Fake type" data-vi="File giả dạng">
+          <h2><span lang="en">It was never an invoice</span><span lang="vi">Nó chưa bao giờ là hoá đơn</span></h2><p><span lang="en">The name says PDF, the first bytes say Windows program. The wheel turns red before you open it.</span><span lang="vi">Tên thì ghi PDF, còn những byte đầu tiên nói đây là chương trình Windows. Vòng tròn đỏ lên trước khi bạn kịp mở.</span></p>
+          <div class="pair"><figure><img src="pictures/invoice.webp" width="1440" height="960" alt="" loading="lazy"><figcaption>invoice.pdf, 18.7 MB</figcaption></figure><figure><img src="pictures/invoice-bytes.webp" width="1440" height="960" alt="" loading="lazy"><figcaption>invoice.pdf.exe, <span lang="en">Windows program</span><span lang="vi">chương trình Windows</span></figcaption></figure></div>
+        </article>
+      </div>
     </div>
-  </header>
-
-  <section class="lab-intro" aria-labelledby="intro-heading">
-    <div class="lab-intro-main">
-      <h1 class="sr-only" id="intro-heading" data-vi="Rotae: kéo file, giữ Shift, xong">Rotae: drag a file, hold Shift, done</h1>
-      <p class="lab-intro-lede" data-words data-vi="<span class='lab-intro-key lab-intro-name'>ROTAE</span> của <a href='https://www.nhaajt.com' target='_blank' rel='noopener'>Nhaajt</a>. <span class='lab-intro-key'>Kéo một file</span>, <span class='lab-intro-key'>giữ Shift</span>, và một vòng tròn thao tác mở ra quanh nó: đổi định dạng, nén video, ký PDF, lấy chữ từ ảnh, gửi sang điện thoại. <span class='lab-intro-key'>Xong như phép thuật</span>, nhanh hơn cả lúc bạn đi tìm cái web convert đầy quảng cáo kia."><span class="lab-intro-key lab-intro-name">ROTAE</span> by <a href="https://www.nhaajt.com" target="_blank" rel="noopener">Nhaajt</a>. <span class="lab-intro-key">Drag a file</span>, <span class="lab-intro-key">hold Shift</span>, and a wheel of actions opens around it: convert, shrink, sign, OCR and share. <span class="lab-intro-key">Done like magic</span>, faster than you can find that one ad-stuffed converter website again.</p>
-      <p class="lab-intro-note" data-vi="Miễn phí, cho Windows 10, 11, Mac và Linux. Mọi thứ chạy trên máy bạn, không tải file lên đâu cả. Mẹo: bắt đầu kéo trước, rồi mới nhấn Shift (trên Mac: nhấn vào file, giữ Shift rồi kéo; trên Linux còn có thể kéo tới dải sáng ở mép màn hình).">Free, for Windows 10, 11, Mac and Linux. Everything runs on your computer and nothing is uploaded. Tip: start dragging first, then press Shift (on a Mac: press on the file, hold Shift, then drag; on Linux you can also drag to the glowing strip at the screen edge).</p>
-      <div class="g-top desk-only">
-        <div class="os-row"><div class="os-tabs hdr-seg" role="group" aria-label="Operating system"><button type="button" data-os="win">Windows</button><button type="button" data-os="mac">macOS</button><button type="button" data-os="linux">Linux</button></div><span class="os-found" hidden><span data-found="win" data-vi="✓ Đã chọn sẵn cho máy Windows của bạn">✓ Picked for your Windows PC</span><span data-found="mac" data-vi="✓ Đã chọn sẵn cho máy Mac của bạn">✓ Picked for your Mac</span><span data-found="linux" data-vi="✓ Đã chọn sẵn cho máy Linux của bạn">✓ Picked for your Linux computer</span></span><span class="os-warn" data-warn="intel" hidden data-vi="Máy Mac này có vẻ dùng chip Intel, còn bản Mac cần chip Apple (M1 trở lên).">This Mac seems to have an Intel chip; Rotae for Mac needs Apple silicon (M1 or later).</span><span class="os-warn" data-warn="arm" hidden data-vi="Máy này có vẻ dùng chip ARM, còn bản Linux hiện chỉ có cho x86-64.">This computer seems to have an ARM chip; the Linux version is x86-64 only for now.</span></div>
-        <div class="g-cmd" data-os-show="win">
-          <span aria-hidden="true">PS&gt;</span>
-          <code class="cmdtext">powershell -c &quot;irm https://rotae.nhaajt.com/install.ps1 | iex&quot;</code>
-          <button type="button" class="g-btn copy-cmd" data-vi="Chép">Copy</button>
-        </div>
-        <div class="g-cmd" data-os-show="mac linux">
-          <span aria-hidden="true">$</span>
-          <code class="cmdtext">curl -fsSL https://rotae.nhaajt.com/install.sh | sh</code>
-          <button type="button" class="g-btn copy-cmd" data-vi="Chép">Copy</button>
-        </div>
-        <a id="download" class="g-top-link dl" data-os-show="win" href="https://github.com/nhaajtt/rotae/releases/latest"><span data-vi="Tải .exe">Download .exe</span> <span aria-hidden="true">↓</span></a>
-        <a class="g-top-link" data-os-show="mac" href="https://github.com/nhaajtt/rotae/releases/latest/download/Rotae-mac-arm64.dmg"><span data-vi="Tải .dmg">Download .dmg</span> <span aria-hidden="true">↓</span></a>
-        <a class="g-top-link" data-os-show="linux" href="https://github.com/nhaajtt/rotae/releases/latest"><span data-vi="Gói .deb · .rpm · AppImage">.deb · .rpm · AppImage</span> <span aria-hidden="true">↗</span></a>
-      </div>
-      <p class="g-fine desk-only"><span id="version">Rotae</span> · <span data-os-show="win"><span class="exe-size">x64</span> · <span data-vi="Dán vào PowerShell, không cần quyền admin">Paste into PowerShell, no admin needed</span></span><span data-os-show="mac" data-vi="Mac chip Apple (M1 trở lên), macOS 14+ · Dán vào Terminal, không cần mật khẩu">Apple silicon (M1 or later), macOS 14+ · Paste into Terminal, no password</span><span data-os-show="linux" data-vi="x86-64 · Ubuntu, Debian, Kali, Fedora và các bản khác · Dán vào Terminal">x86-64 · Ubuntu, Debian, Kali, Fedora and others · Paste into Terminal</span></p>
-      <div class="on-phone">
-        <p data-vi="Rotae là app cho máy tính Windows, Mac và Linux. Gửi link sang máy tính để cài nhé:">Rotae is a computer app for Windows, Mac and Linux. Send the link to your computer:</p>
-        <div class="row">
-          <button id="shareLink" class="g-btn"><span data-vi="Gửi link">Send link</span></button>
-          <button id="copyLink" class="g-btn is-quiet" data-vi="Chép link">Copy link</button>
-        </div>
-      </div>
-      <div class="g-tags">
-        <span data-vi="Ăn được hết">Eats</span>
-        <i class="g-tag">JPG</i><i class="g-tag">HEIC</i><i class="g-tag">PNG</i><i class="g-tag">MP4</i><i class="g-tag">MP3</i><i class="g-tag">PDF</i><i class="g-tag">DOCX</i><i class="g-tag">JSON</i><i class="g-tag">EXE</i><i class="g-tag">ZIP</i>
-      </div>
-    </div>
-    <aside class="lab-intro-readout" aria-label="Rotae">
-      <p class="lab-intro-meta"><b id="clock">--:--:--</b><i aria-hidden="true">·</i><span data-vi="trên máy bạn">on your computer</span></p>
-      <div class="lab-intro-controls">
-        <a class="lab-intro-hi dl desk-only" data-os-show="win" href="https://github.com/nhaajtt/rotae/releases/latest"><span data-vi="Tải .exe">Download .exe</span><span aria-hidden="true">↓</span></a>
-        <a class="lab-intro-hi desk-only" data-os-show="mac" href="https://github.com/nhaajtt/rotae/releases/latest/download/Rotae-mac-arm64.dmg"><span data-vi="Tải .dmg">Download .dmg</span><span aria-hidden="true">↓</span></a>
-        <a class="lab-intro-hi desk-only" data-os-show="linux" href="https://github.com/nhaajtt/rotae/releases/latest"><span data-vi="Gói Linux">Linux packages</span><span aria-hidden="true">↗</span></a>
-        <a class="lab-intro-hi" href="https://github.com/nhaajtt/rotae" target="_blank" rel="noopener"><span data-vi="Mã nguồn">Source</span><span aria-hidden="true">↗</span></a>
-        <a class="lab-intro-hi" href="#faq"><span>FAQ</span><span aria-hidden="true">→</span></a>
-      </div>
-      <div class="lab-intro-signoff"><svg width="67" height="42" viewBox="-2 2 67 42" role="img" aria-label="Nhaajt"><path d="M3 33 C5 25 7 14 9.5 7 C12 14 18 27 23 33 C25 26 27 16 29 8" pathLength="1" /><path d="M37 32 C39 24 41 14 43 7 M55 8 C53 17 51 27 50 33 M38 21 C44 18 51 19 57 20" pathLength="1" /><path d="M2 38 C14 40 34 40 61 35" pathLength="1" /></svg></div>
-    </aside>
   </section>
 
-  <div class="lab-stage" id="demo">
-    <figure class="g-device">
-      <figcaption><i></i><i></i><i></i><span data-vi="Quay trong app, trên file mẫu">Recorded in the app, on sample files</span><b>● REC</b></figcaption>
-      <video id="heroVideo" autoplay muted loop playsinline preload="metadata" poster="/media/intro-poster.jpg">
-        <source src="/media/intro.webm" type="video/webm" />
-        <source src="/media/intro.mp4" type="video/mp4" />
-      </video>
-    </figure>
+  <section class="kinds">
+    <div class="say">
+      <h2 id="kinds-title"><span lang="en">Only what fits the file</span><span lang="vi">Chỉ những gì hợp với file</span></h2>
+      <p><span lang="en">The wheel looks at the file first, then offers at most eight things. Press 1 to 8 to pick one without aiming.</span><span lang="vi">Vòng tròn nhìn file trước, rồi đưa ra nhiều nhất tám việc. Bấm phím 1 đến 8 để chọn mà không cần ngắm.</span></p>
+      <div class="which" id="kinds" role="group" data-attr="aria-label" data-en="Kind of file" data-vi="Loại file"><button type="button" aria-pressed="true"><span lang="en">Photos</span><span lang="vi">Ảnh</span></button><button type="button" aria-pressed="false"><span lang="en">Videos</span><span lang="vi">Video</span></button><button type="button" aria-pressed="false"><span lang="en">Sound</span><span lang="vi">Âm thanh</span></button><button type="button" aria-pressed="false"><span lang="en">PDFs</span><span lang="vi">PDF</span></button><button type="button" aria-pressed="false"><span lang="en">Word files</span><span lang="vi">File Word</span></button><button type="button" aria-pressed="false"><span lang="en">Tables</span><span lang="vi">Bảng số liệu</span></button><button type="button" aria-pressed="false"><span lang="en">Programs</span><span lang="vi">Chương trình</span></button><button type="button" aria-pressed="false"><span lang="en">Archives</span><span lang="vi">File nén</span></button></div>
+      <div class="more"><h3 id="dial-count"></h3><p id="dial-more"></p></div>
+    </div>
+    <div class="dial" id="dial"><ul id="dial-labels"></ul></div>
+    <div class="static"><p><b><span lang="en">Photos</span><span lang="vi">Ảnh</span></b> <span lang="en">Convert, Compress, Resize, To phone, Rotate, Crop, Add BG, Redact, Clean, Copy text, Read QR, Icon, Colours</span><span lang="vi">Chuyển, Nén, Đổi cỡ, Sang điện thoại, Xoay, Cắt, Thêm nền, Che, Xoá metadata, Chép chữ, Đọc QR, Icon, Bảng màu</span></p><p><b><span lang="en">Videos</span><span lang="vi">Video</span></b> <span lang="en">Convert, Compress, Fit size, Resize, To phone, Audio, Mute, Trim, Clean, Speed, Flip, Rotate, Frames</span><span lang="vi">Chuyển, Nén, Vừa dung lượng, Đổi cỡ, Sang điện thoại, Tách tiếng, Tắt tiếng, Cắt đoạn, Xoá metadata, Tốc độ, Lật, Xoay, Khung hình</span></p><p><b><span lang="en">Sound</span><span lang="vi">Âm thanh</span></b> <span lang="en">Convert, Compress, Trim, To phone, Clean, Fit size, Speed, Fix sound, Subtitles, Shelf, Upload link</span><span lang="vi">Chuyển, Nén, Cắt đoạn, Sang điện thoại, Xoá metadata, Vừa dung lượng, Tốc độ, Sửa âm, Phụ đề, Kệ tạm, Tải lên lấy link</span></p><p><b><span lang="en">PDFs</span><span lang="vi">PDF</span></b> <span lang="en">Image, Compress, Split, To phone, Pages, Sign, Text, Rotate, Page numbers, Watermark, Images, Password, Unlock</span><span lang="vi">Ảnh, Nén, Tách trang, Sang điện thoại, Trang, Ký tên, Lấy chữ, Xoay, Đánh số trang, Watermark, Lấy ảnh, Mật khẩu, Mở khoá</span></p><p><b><span lang="en">Word files</span><span lang="vi">File Word</span></b> <span lang="en">PDF, To phone, Text, Markdown, Shelf, Upload link, Real type, VirusTotal, Encrypt, Shred</span><span lang="vi">PDF, Sang điện thoại, Lấy chữ, Markdown, Kệ tạm, Tải lên lấy link, Loại thật, VirusTotal, Mã hoá, Xoá vĩnh viễn</span></p><p><b><span lang="en">Tables</span><span lang="vi">Bảng số liệu</span></b> <span lang="en">Convert, To phone, Copy, Zip, Hash, Translate, Summarize, QR code, Decode Base64, Shelf, Upload link</span><span lang="vi">Chuyển, Sang điện thoại, Chép, Nén ZIP, Mã hash, Dịch, Tóm tắt, Mã QR, Giải Base64, Kệ tạm, Tải lên lấy link</span></p><p><b><span lang="en">Programs</span><span lang="vi">Chương trình</span></b> <span lang="en">Info, Strings, Hash, Zip, Signature, Capabilities, Hidden strings, YARA scan, Unpack UPX, Shelf</span><span lang="vi">Thông tin, Chuỗi, Mã hash, Nén ZIP, Chữ ký số, Khả năng, Chuỗi ẩn, Quét YARA, Giải nén UPX, Kệ tạm</span></p><p><b><span lang="en">Archives</span><span lang="vi">File nén</span></b> <span lang="en">Extract, To phone, Hash, Copy, Shelf, Upload link, Real type, VirusTotal, Encrypt, Shred</span><span lang="vi">Giải nén, Sang điện thoại, Mã hash, Chép, Kệ tạm, Tải lên lấy link, Loại thật, VirusTotal, Mã hoá, Xoá vĩnh viễn</span></p></div>
+    <script type="application/json" id="kinds-data">[{"ext": ".jpg", "wheel": [["Convert", "Chuyển"], ["Compress", "Nén"], ["Resize", "Đổi cỡ"], ["To phone", "Sang điện thoại"], ["Rotate", "Xoay"], ["Crop", "Cắt"], ["Add BG", "Thêm nền"], ["More", "Thêm"]], "more": [["Redact", "Che"], ["Clean", "Xoá metadata"], ["Copy text", "Chép chữ"], ["Read QR", "Đọc QR"], ["Icon", "Icon"], ["Colours", "Bảng màu"], ["Watermark", "Watermark"], ["To SVG", "Sang SVG"], ["Remove BG", "Xoá nền"], ["Blur faces", "Làm mờ mặt"], ["Upscale", "Phóng to"], ["Shelf", "Kệ tạm"], ["Upload link", "Tải lên lấy link"], ["Real type", "Loại thật"], ["VirusTotal", "VirusTotal"], ["Encrypt", "Mã hoá"], ["Shred", "Xoá vĩnh viễn"], ["In use by", "Ai đang dùng"], ["Copy path as", "Chép đường dẫn"], ["Base64", "Base64"]]}, {"ext": ".mp4", "wheel": [["Convert", "Chuyển"], ["Compress", "Nén"], ["Fit size", "Vừa dung lượng"], ["Resize", "Đổi cỡ"], ["To phone", "Sang điện thoại"], ["Audio", "Tách tiếng"], ["Mute", "Tắt tiếng"], ["More", "Thêm"]], "more": [["Trim", "Cắt đoạn"], ["Clean", "Xoá metadata"], ["Speed", "Tốc độ"], ["Flip", "Lật"], ["Rotate", "Xoay"], ["Frames", "Khung hình"], ["Thumbnail", "Ảnh bìa"], ["Fix sound", "Sửa âm"], ["Subtitles", "Phụ đề"], ["Shelf", "Kệ tạm"], ["Upload link", "Tải lên lấy link"], ["Real type", "Loại thật"], ["VirusTotal", "VirusTotal"], ["Encrypt", "Mã hoá"], ["Shred", "Xoá vĩnh viễn"], ["In use by", "Ai đang dùng"], ["Copy path as", "Chép đường dẫn"], ["Base64", "Base64"]]}, {"ext": ".mp3", "wheel": [["Convert", "Chuyển"], ["Compress", "Nén"], ["Trim", "Cắt đoạn"], ["To phone", "Sang điện thoại"], ["Clean", "Xoá metadata"], ["More", "Thêm"]], "more": [["Fit size", "Vừa dung lượng"], ["Speed", "Tốc độ"], ["Fix sound", "Sửa âm"], ["Subtitles", "Phụ đề"], ["Shelf", "Kệ tạm"], ["Upload link", "Tải lên lấy link"], ["Real type", "Loại thật"], ["VirusTotal", "VirusTotal"], ["Encrypt", "Mã hoá"], ["Shred", "Xoá vĩnh viễn"], ["In use by", "Ai đang dùng"], ["Copy path as", "Chép đường dẫn"], ["Base64", "Base64"]]}, {"ext": ".pdf", "wheel": [["Image", "Ảnh"], ["Compress", "Nén"], ["Split", "Tách trang"], ["To phone", "Sang điện thoại"], ["Pages", "Trang"], ["Sign", "Ký tên"], ["Text", "Lấy chữ"], ["More", "Thêm"]], "more": [["Rotate", "Xoay"], ["Page numbers", "Đánh số trang"], ["Watermark", "Watermark"], ["Images", "Lấy ảnh"], ["Password", "Mật khẩu"], ["Unlock", "Mở khoá"], ["Shelf", "Kệ tạm"], ["Upload link", "Tải lên lấy link"], ["Real type", "Loại thật"], ["VirusTotal", "VirusTotal"], ["Encrypt", "Mã hoá"], ["Shred", "Xoá vĩnh viễn"], ["In use by", "Ai đang dùng"], ["Copy path as", "Chép đường dẫn"], ["Base64", "Base64"]]}, {"ext": ".docx", "wheel": [["PDF", "PDF"], ["To phone", "Sang điện thoại"], ["Text", "Lấy chữ"], ["Markdown", "Markdown"], ["More", "Thêm"]], "more": [["Shelf", "Kệ tạm"], ["Upload link", "Tải lên lấy link"], ["Real type", "Loại thật"], ["VirusTotal", "VirusTotal"], ["Encrypt", "Mã hoá"], ["Shred", "Xoá vĩnh viễn"], ["In use by", "Ai đang dùng"], ["Copy path as", "Chép đường dẫn"], ["Base64", "Base64"]]}, {"ext": ".csv", "wheel": [["Convert", "Chuyển"], ["To phone", "Sang điện thoại"], ["Copy", "Chép"], ["Zip", "Nén ZIP"], ["Hash", "Mã hash"], ["More", "Thêm"]], "more": [["Translate", "Dịch"], ["Summarize", "Tóm tắt"], ["QR code", "Mã QR"], ["Decode Base64", "Giải Base64"], ["Shelf", "Kệ tạm"], ["Upload link", "Tải lên lấy link"], ["Real type", "Loại thật"], ["VirusTotal", "VirusTotal"], ["Encrypt", "Mã hoá"], ["Shred", "Xoá vĩnh viễn"], ["In use by", "Ai đang dùng"], ["Copy path as", "Chép đường dẫn"], ["Base64", "Base64"]]}, {"ext": ".exe", "wheel": [["Info", "Thông tin"], ["Strings", "Chuỗi"], ["Hash", "Mã hash"], ["Zip", "Nén ZIP"], ["More", "Thêm"]], "more": [["Signature", "Chữ ký số"], ["Capabilities", "Khả năng"], ["Hidden strings", "Chuỗi ẩn"], ["YARA scan", "Quét YARA"], ["Unpack UPX", "Giải nén UPX"], ["Shelf", "Kệ tạm"], ["Upload link", "Tải lên lấy link"], ["Real type", "Loại thật"], ["VirusTotal", "VirusTotal"], ["Encrypt", "Mã hoá"], ["Shred", "Xoá vĩnh viễn"], ["In use by", "Ai đang dùng"], ["Copy path as", "Chép đường dẫn"], ["Base64", "Base64"]]}, {"ext": ".zip", "wheel": [["Extract", "Giải nén"], ["To phone", "Sang điện thoại"], ["Hash", "Mã hash"], ["Copy", "Chép"], ["More", "Thêm"]], "more": [["Shelf", "Kệ tạm"], ["Upload link", "Tải lên lấy link"], ["Real type", "Loại thật"], ["VirusTotal", "VirusTotal"], ["Encrypt", "Mã hoá"], ["Shred", "Xoá vĩnh viễn"], ["In use by", "Ai đang dùng"], ["Copy path as", "Chép đường dẫn"], ["Base64", "Base64"]]}]</script>
+  </section>
+
+  <section class="film">
+    <div class="say">
+      <h2><span lang="en">See it at work</span><span lang="vi">Xem nó làm việc</span></h2>
+      <p><span lang="en">Start dragging in Explorer, Finder or your file manager, then hold Shift. The result lands next to the original.</span><span lang="vi">Bắt đầu kéo trong Explorer, Finder hay trình quản lý file rồi giữ Shift. Kết quả nằm ngay cạnh file gốc.</span></p>
+    </div>
+    <video poster="media/film.jpg" width="1920" height="1080" muted loop playsinline preload="none" data-attr="aria-label" data-en="Files dragged on a desktop: the wheel opens, converts a photo, reads a PDF, fits a video into 8 MB and turns red on a fake invoice" data-vi="Kéo file trên màn hình: vòng tròn mở ra, đổi định dạng ảnh, lấy chữ từ PDF, nén video vừa 8 MB và đỏ lên trước hoá đơn giả"><source src="media/film.webm" type="video/webm"><source src="media/film.mp4" type="video/mp4"></video>
+  </section>
+
+  <section class="week">
+    <h2><span lang="en">After the first week</span><span lang="vi">Sau tuần đầu tiên</span></h2>
+    <figure data-ui><img lang="en" src="pictures/app-en.webp" width="1800" height="1380" alt="The Recipes page in the Rotae window, with two recipes: one for the web, one for a chat" loading="lazy"><img lang="vi" src="pictures/app-vi.webp" width="1800" height="1380" alt="Trang Công thức trong cửa sổ Rotae" loading="lazy"></figure>
+    <dl><div><dt><span lang="en">It learns</span><span lang="vi">Nó quen dần</span></dt><dd><span lang="en">What you use often climbs onto the wheel by itself.</span><span lang="vi">Việc bạn hay dùng tự leo lên vòng tròn.</span></dd></div><div><dt><span lang="en">Recipes</span><span lang="vi">Công thức</span></dt><dd><span lang="en">Chain steps into one wedge: resize to 50%, make it JPG, remove the metadata.</span><span lang="vi">Gộp nhiều bước thành một múi: đổi cỡ 50%, sang JPG, xoá metadata.</span></dd></div><div><dt><span lang="en">Watched folders</span><span lang="vi">Thư mục tự động</span></dt><dd><span lang="en">Everything that lands in Downloads or Screenshots gets a recipe on its own.</span><span lang="vi">File nào rơi vào Downloads hay Screenshots cũng được chạy công thức sẵn.</span></dd></div><div><dt><span lang="en">Straight to your phone</span><span lang="vi">Sang thẳng điện thoại</span></dt><dd><span lang="en">Scan a code on the same Wi-Fi and the file is there. The link dies after ten minutes.</span><span lang="vi">Quét mã khi chung Wi-Fi là có file. Link tự chết sau mười phút.</span></dd></div><div><dt><span lang="en">A shelf</span><span lang="vi">Kệ tạm</span></dt><dd><span lang="en">Collect files from different folders, then drag them all out together.</span><span lang="vi">Gom file từ nhiều thư mục rồi kéo ra cùng một lượt.</span></dd></div><div><dt><span lang="en">Undo</span><span lang="vi">Hoàn tác</span></dt><dd><span lang="en">One click in the notification takes the last action back.</span><span lang="vi">Một cú bấm trên thông báo là việc vừa làm được rút lại.</span></dd></div></dl>
+  </section>
+
+  <section class="systems">
+    <h2><span lang="en">One wheel, three systems</span><span lang="vi">Một vòng tròn, ba hệ máy</span></h2>
+    <dl>
+      <div><dt>Windows</dt><dd><span lang="en">Windows 10 and 11. Hold Shift while you drag, or press Ctrl+Space on a file for a quick look.</span><span lang="vi">Windows 10 và 11. Giữ Shift khi kéo, hoặc bấm Ctrl+Space trên file để xem nhanh.</span></dd></div>
+      <div><dt>Mac</dt><dd><span lang="en">A native app in the menu bar, for Apple silicon on macOS 14 or later. It also summarizes, translates and hides private details with AI on the Mac itself.</span><span lang="vi">App Mac thật, nằm trên thanh menu, cho chip Apple chạy macOS 14 trở lên. Nó còn tóm tắt, dịch và che thông tin riêng bằng AI ngay trên máy.</span></dd></div>
+      <div><dt>Linux</dt><dd><span lang="en">Ubuntu, Debian, Kali, Fedora and others on x86-64. Drag to the glowing strip at the screen edge, or hold Shift on X11. Pentest user mode adds forensics, capture and recon tools, each in its own sandbox.</span><span lang="vi">Ubuntu, Debian, Kali, Fedora và các bản khác, x86-64. Kéo tới dải sáng ở mép màn hình, hoặc giữ Shift trên X11. Chế độ pentest thêm đồ nghề forensics, phân tích gói tin và recon, mỗi công cụ chạy trong một sandbox.</span></dd></div>
+    </dl>
+  </section>
+
+  <section class="private" id="questions">
+    <div class="say">
+      <h2><span lang="en">Nothing leaves your computer</span><span lang="vi">Không gì rời khỏi máy bạn</span></h2>
+      <p><span lang="en">No account, no tracking, no uploads. Rotae only touches the files you drag, and the source is open so you can check.</span><span lang="vi">Không tài khoản, không theo dõi, không tải file lên. Rotae chỉ đụng vào file bạn kéo, và mã nguồn mở để bạn tự kiểm tra.</span></p>
+    </div>
+    <div class="faq">
+        <details><summary><span lang="en">Is it free?</span><span lang="vi">Có miễn phí không?</span></summary><p><span lang="en">Yes, all of it, and the source is open under the MIT licence. There is no secret Pro version.</span><span lang="vi">Có, toàn bộ, và mã nguồn mở theo giấy phép MIT. Không có bản Pro bí mật nào cả.</span></p></details>
+        <details><summary><span lang="en">Why does Windows warn me?</span><span lang="vi">Sao Windows cảnh báo khi cài?</span></summary><p><span lang="en">Rotae has no paid code-signing certificate, so SmartScreen has not met it yet. Choose More info, then Run anyway.</span><span lang="vi">Rotae chưa có chứng chỉ ký code trả phí nên SmartScreen chưa quen. Chọn More info rồi Run anyway.</span></p></details>
+        <details><summary><span lang="en">Video and audio do nothing?</span><span lang="vi">Video và nhạc không chạy?</span></summary><p><span lang="en">They need the free FFmpeg. Windows: Settings, Add-ons, Download, once. Linux: the installer brings it, or run sudo apt install ffmpeg. Mac: brew install ffmpeg.</span><span lang="vi">Chúng cần FFmpeg miễn phí. Windows: Cài đặt, Tiện ích thêm, Tải về, một lần là xong. Linux: bộ cài tự cài, hoặc chạy sudo apt install ffmpeg. Mac: brew install ffmpeg.</span></p></details>
+        <details><summary><span lang="en">Where is it after installing?</span><span lang="vi">Cài xong thì app ở đâu?</span></summary><p><span lang="en">In the tray by the clock on Windows, in the menu bar on a Mac, in the tray or top bar on Linux. There is no window to keep open.</span><span lang="vi">Ở khay hệ thống cạnh đồng hồ trên Windows, thanh menu trên Mac, khay hoặc thanh trên cùng trên Linux. Không cần mở cửa sổ nào.</span></p></details>
+        <details><summary><span lang="en">Does anything use the network?</span><span lang="vi">Có việc nào dùng mạng không?</span></summary><p><span lang="en">Only actions that say so, like “To phone” or “Translate”, and only when you pick them.</span><span lang="vi">Chỉ những việc ghi rõ như “Gửi sang điện thoại” hay “Dịch”, và chỉ khi bạn chọn.</span></p></details>
+        <details><summary><span lang="en">macOS blocks the first start?</span><span lang="vi">macOS chặn lần mở đầu?</span></summary><p><span lang="en">Rotae is not signed by an Apple developer yet. Go to System Settings, Privacy &amp; Security, Open Anyway. It asks once.</span><span lang="vi">Rotae chưa được ký bởi nhà phát triển Apple. Vào System Settings, Privacy &amp; Security, chọn Open Anyway. Chỉ hỏi một lần.</span></p></details>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <h2><span lang="en">Put it on your computer</span><span lang="vi">Cài vào máy bạn</span></h2>
+    <div class="pick" role="group" data-attr="aria-label" data-en="Your system" data-vi="Hệ máy của bạn">
+      <button type="button" data-os="win" aria-pressed="true">Windows</button><button type="button" data-os="mac" aria-pressed="false">Mac</button><button type="button" data-os="linux" aria-pressed="false">Linux</button>
+    </div>
+    <p class="picked" id="picked" role="status"></p>
+    <div class="way" data-for="win">
+      <div class="one"><h3><span lang="en">One line in PowerShell, no admin needed</span><span lang="vi">Một dòng trong PowerShell, không cần quyền admin</span></h3><div class="command" data-ui><code>powershell -c "irm https://rotae.nhaajt.com/install.ps1 | iex"</code><button type="button" class="copy">Copy</button></div>
+        <p><span lang="en">It downloads the installer from GitHub, checks its SHA-256 and installs it quietly, for your user only. Run it again to update.</span><span lang="vi">Nó tải bộ cài từ GitHub, kiểm SHA-256 rồi cài im lặng, chỉ cho tài khoản của bạn. Chạy lại để cập nhật.</span> <a href="install.ps1"><span lang="en">Read the script first</span><span lang="vi">Đọc script trước</span></a></p></div>
+      <div><h3><span lang="en">Or the installer</span><span lang="vi">Hoặc bộ cài</span></h3><p><a class="button exe" href="https://github.com/nhaajtt/rotae/releases/latest"><span lang="en">Download .exe</span><span lang="vi">Tải .exe</span></a> <span id="exe-size"></span></p><p><span lang="en">It is not signed yet, so Windows asks first: More info, then Run anyway.</span><span lang="vi">Chưa ký code nên Windows sẽ hỏi trước: More info, rồi Run anyway.</span></p></div>
+    </div>
+    <div class="way" data-for="mac" hidden>
+      <div class="one"><h3><span lang="en">One line in Terminal, no password</span><span lang="vi">Một dòng trong Terminal, không cần mật khẩu</span></h3><div class="command" data-ui><code>curl -fsSL https://rotae.nhaajt.com/install.sh | sh</code><button type="button" class="copy">Copy</button></div>
+        <p><span lang="en">It puts Rotae.app in Applications, adds the rotae command, and checks the SHA-256 and signature. Run it again to update; add --uninstall to remove it.</span><span lang="vi">Nó đặt Rotae.app vào Applications, thêm lệnh rotae, kiểm SHA-256 và chữ ký. Chạy lại để cập nhật; thêm --uninstall để gỡ.</span> <a href="install.sh"><span lang="en">Read the script first</span><span lang="vi">Đọc script trước</span></a></p></div>
+      <div><h3><span lang="en">Or the disk image</span><span lang="vi">Hoặc file .dmg</span></h3><p><a class="button" href="https://github.com/nhaajtt/rotae/releases/latest/download/Rotae-mac-arm64.dmg"><span lang="en">Download .dmg</span><span lang="vi">Tải .dmg</span></a></p><p><span lang="en">For Apple silicon, M1 or later, on macOS 14 or later. It is not notarized, so the first time go to Privacy &amp; Security, Open Anyway.</span><span lang="vi">Cho chip Apple, M1 trở lên, macOS 14 trở lên. Chưa notarize nên lần đầu hãy vào Privacy &amp; Security, chọn Open Anyway.</span></p></div>
+    </div>
+    <div class="way" data-for="linux" hidden>
+      <div class="one"><h3><span lang="en">One line in a terminal</span><span lang="vi">Một dòng trong Terminal</span></h3><div class="command" data-ui><code>curl -fsSL https://rotae.nhaajt.com/install.sh | sh</code><button type="button" class="copy">Copy</button></div>
+        <p><span lang="en">It picks the package that fits your system, checks its SHA-256 and installs it. Add --pentest to also get the tools Pentest user mode uses on Kali.</span><span lang="vi">Nó chọn gói hợp với máy, kiểm SHA-256 rồi cài. Thêm --pentest để cài luôn công cụ cho Chế độ pentest trên Kali.</span> <a href="install.sh"><span lang="en">Read the script first</span><span lang="vi">Đọc script trước</span></a></p></div>
+      <div><h3><span lang="en">Or pick a package</span><span lang="vi">Hoặc tự chọn gói</span></h3><p><a class="button" href="https://github.com/nhaajtt/rotae/releases/latest">.deb, .rpm, AppImage</a></p><p><span lang="en">For x86-64: Ubuntu, Debian, Kali, Fedora and others.</span><span lang="vi">Cho x86-64: Ubuntu, Debian, Kali, Fedora và các bản khác.</span></p></div>
+    </div>
+    <p class="later"><button type="button" id="share"><span lang="en">Send the link to my computer</span><span lang="vi">Gửi link sang máy tính</span></button> <span id="shared" role="status"></span></p>
+  </section>
+
+  <section class="feedback" id="feedback">
+    <div class="say">
+      <h2><span lang="en">What should it do next?</span><span lang="vi">Nó nên làm thêm gì?</span></h2>
+      <p><span lang="en">Something broke, or there is an action you miss? Only what you write here is sent, with the version number.</span><span lang="vi">Có gì hỏng, hay còn thiếu việc gì? Chỉ những gì bạn viết ở đây được gửi đi, kèm số phiên bản.</span></p>
+    </div>
+    <form id="form">
+      <label for="words"><span lang="en">What happened, or what should Rotae do?</span><span lang="vi">Chuyện gì đã xảy ra, hoặc bạn muốn Rotae làm được gì?</span></label>
+      <textarea id="words" maxlength="4000" rows="5" required></textarea>
+      <label for="contact"><span lang="en">How to reach you, if you want an answer</span><span lang="vi">Cách liên lạc, nếu bạn muốn được trả lời</span></label>
+      <input id="contact" type="text" maxlength="200" autocomplete="off">
+      <p><button class="button" type="submit" id="send"><span lang="en">Send</span><span lang="vi">Gửi</span></button> <span id="note" role="status"></span></p>
+    </form>
+  </section>
+</main>
+<footer>
+  <div class="credits">
+    <p><span lang="en">Rotae is Latin for wheels. Made by <a href="https://www.nhaajt.com">Nhaajt</a>.</span><span lang="vi">Rotae là tiếng Latin, nghĩa là những bánh xe. Làm bởi <a href="https://www.nhaajt.com">Nhaajt</a>.</span> <a href="https://github.com/nhaajtt/rotae"><span lang="en">Source on GitHub</span><span lang="vi">Mã nguồn trên GitHub</span></a>, <a href="https://github.com/nhaajtt/rotae/releases"><span lang="en">releases</span><span lang="vi">các phiên bản</span></a>, <a href="https://github.com/nhaajtt/rotae/blob/master/LICENSE"><span lang="en">MIT licence</span><span lang="vi">giấy phép MIT</span></a>. <span id="version"></span></p>
+    <p><span lang="en">The results on this page were made by Rotae, and so were its greys: the Colours action picked them from the photo. The green is the one on the lens.</span><span lang="vi">Các kết quả trên trang này do chính Rotae làm ra, cả các màu xám cũng vậy: lệnh Bảng màu đã lấy chúng từ tấm ảnh. Màu xanh là màu vạch số trên ống kính.</span></p>
+    <p><span lang="en">Photo of the camera</span><span lang="vi">Ảnh chiếc máy</span>: <a href="https://commons.wikimedia.org/wiki/File:Zenit-B_Helios-44-2_2012_G1.jpg">“Zenit-B Helios-44-2”</a>, George Chernilevsky, <span lang="en">public domain, edited; the close-ups were made from it</span><span lang="vi">phạm vi công cộng, đã chỉnh sửa; các cảnh cận cũng dựng từ ảnh này</span>. <span lang="en">Page</span><span lang="vi">Trang sách</span>: <a href="https://archive.org/details/b24886853">“Photography”</a>, A. Brothers, 1892, <span lang="en">public domain</span><span lang="vi">phạm vi công cộng</span>.</p>
   </div>
-
-  <section class="tl" id="timeline" aria-label="Timeline">
-    <div class="tl-scroll"><div class="tl-track" id="tlTrack"></div></div>
-    <p class="tl-hint" aria-hidden="true">← → <span data-vi="kéo ngang để xem lộ trình">swipe through the plan</span></p>
-  </section>
-
-  <section class="g-stats reveal">
-    <div><b class="count" data-to="50" data-suffix="+">0</b><span data-vi="thao tác">actions</span></div>
-    <div><b class="count" data-to="0" data-suffix=" MB">0</b><span data-vi="tải lên server">uploaded anywhere</span></div>
-    <div><b>$0</b><span data-vi="mãi mãi">forever</span></div>
-  </section>
-
-  <main id="main-content">
-    <div class="lab-grid" id="features">
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="01 ĐỔI ĐỊNH DẠNG">01 CONVERT · ANY FORMAT</span>
-        <h2 class="garage-title" data-vi="Đổi mọi định dạng">Converts basically anything</h2>
-        <p class="garage-desc" data-vi="Ảnh HEIC từ iPhone, RAW máy ảnh, WebP, AVIF, video, nhạc, PDF, Word, JSON, YAML… Chọn đích, xong.">iPhone HEIC, camera RAW, WebP, AVIF, video, audio, PDF, Word, JSON, YAML… pick a target, done.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">HEIC</span><span class="g-tag">RAW</span><span class="g-tag">WebP</span><span class="g-tag">PDF</span><span class="g-tag">DOCX</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="02 NÉN VIDEO">02 SHRINK · VIDEO</span>
-        <h2 class="garage-title" data-vi="Video vừa 8 MB">Videos that fit 8 MB</h2>
-        <p class="garage-desc" data-vi="Gửi Zalo, Discord, email không còn bị chê nặng.">Discord, Zalo and email stop complaining.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">MP4</span><span class="g-tag">8 MB</span><span class="g-tag">Discord</span><span class="g-tag">Zalo</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="03 AN TOÀN · FILE GIẢ">03 SAFETY · FAKE FILES</span>
-        <h2 class="garage-title" data-vi="Bắt file giả đuôi">Catches files that lie</h2>
-        <p class="garage-desc" data-vi="“hoadon.pdf.exe” là chương trình, không phải PDF. Vòng tròn đỏ lên báo bạn.">“invoice.pdf.exe” is a program, not a PDF. The wheel turns red.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">.pdf.exe</span><span class="g-tag">EXE</span><span class="g-tag">ZIP</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="04 KÝ PDF">04 SIGN · PDF</span>
-        <h2 class="garage-title" data-vi="Ký PDF">Sign PDFs</h2>
-        <p class="garage-desc" data-vi="Vẽ hoặc gõ chữ ký, đặt vào trang, xong. Không cần in ra.">Draw or type, place it, done. No printer involved.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">PDF</span><span class="g-tag">Draw</span><span class="g-tag">Type</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="05 CHỮ TRONG ẢNH">05 TEXT · FROM PICTURES</span>
-        <h2 class="garage-title" data-vi="Lấy chữ từ ảnh">Copy text from pictures</h2>
-        <p class="garage-desc" data-vi="Ảnh chụp màn hình, bản scan, tiếng Việt cũng được. Chạy offline.">Screenshots, scans, Vietnamese too. Offline.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">OCR</span><span class="g-tag">PNG</span><span class="g-tag">Scans</span><span class="g-tag">Offline</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="06 GỬI SANG ĐIỆN THOẠI">06 SHARE · TO PHONE</span>
-        <h2 class="garage-title" data-vi="Gửi sang điện thoại">Straight to your phone</h2>
-        <p class="garage-desc" data-vi="Quét QR, cùng Wi-Fi, link tự hết hạn sau 10 phút.">Scan a QR on the same Wi-Fi. The link self-destructs in 10 minutes.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">QR</span><span class="g-tag">Wi-Fi</span><span class="g-tag">10 min</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="07 THÓI QUEN · CÔNG THỨC">07 HABITS · RECIPES</span>
-        <h2 class="garage-title" data-vi="Càng dùng càng hợp với bạn">Gets used to you</h2>
-        <p class="garage-desc" data-vi="Việc hay dùng tự lên vòng tròn. Công thức nhiều bước, thư mục tự động, kệ tạm, xem nhanh bằng Ctrl+Space, hoàn tác.">What you use climbs onto the wheel. Recipes, watched folders, a shelf, Ctrl+Space quick look, undo.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">Recipes</span><span class="g-tag">Shelf</span><span class="g-tag">Ctrl+Space</span><span class="g-tag">Undo</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="08 AI · TRÊN MÁY BẠN">08 AI · ON YOUR COMPUTER</span>
-        <h2 class="garage-title" data-vi="Xoá nền, phụ đề">Background removal, subtitles</h2>
-        <p class="garage-desc" data-vi="AI chạy ngay trên máy. Không gửi gì đi đâu.">AI that runs on your computer. Nothing leaves it.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">PNG</span><span class="g-tag">SRT</span><span class="g-tag">Offline</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="09 LINUX · CHẾ ĐỘ PENTEST">09 LINUX · PENTEST MODE</span>
-        <h2 class="garage-title" data-vi="Đồ nghề cho Kali">A toolbox for Kali</h2>
-        <p class="garage-desc" data-vi="Ubuntu, Debian, Kali, Fedora. Bật Chế độ pentest trong Cài đặt để có forensics, phân tích gói tin, recon và CTF ngay trên vòng tròn, mỗi công cụ chạy trong sandbox.">Ubuntu, Debian, Kali, Fedora. Turn on Pentest user mode in Settings for forensics, capture analysis, recon and CTF right on the wheel, each tool in a sandbox.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">Kali</span><span class="g-tag">PCAP</span><span class="g-tag">Recon</span><span class="g-tag">CTF</span><span class="g-tag">Sandbox</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-      <article class="garage-cell reveal">
-        <span class="garage-kicker" data-vi="10 MAC · CHIP APPLE">10 MAC · APPLE SILICON</span>
-        <h2 class="garage-title" data-vi="Làm riêng cho Mac">Made for the Mac</h2>
-        <p class="garage-desc" data-vi="App Mac thật, sống trên thanh menu, kéo thẳng từ Finder. Tóm tắt, dịch và che thông tin riêng bằng AI ngay trên máy.">A real Mac app in the menu bar, straight from Finder. Summarize, translate and hide private details with on-device AI.</p>
-        <div class="garage-cell-foot"><div class="garage-tags"><span class="g-tag">macOS 14+</span><span class="g-tag">Finder</span><span class="g-tag">Menu bar</span><span class="g-tag">On-device AI</span></div><span class="garage-arrow" aria-hidden="true">→</span></div>
-      </article>
-    </div>
-
-    <section class="g-band reveal" id="how">
-      <p class="g-kicker" data-vi="CÁCH DÙNG · BA BƯỚC">HOW · THREE STEPS</p>
-      <h2 class="g-title" data-vi="Ba bước, khỏi cần đọc hướng dẫn">Three steps, zero tutorials</h2>
-      <div class="g-three">
-        <article><span class="num">01</span>
-          <h3 data-vi="Bắt đầu kéo">Start dragging</h3>
-          <p data-vi="Một file bất kỳ trong File Explorer, Finder, trình quản lý file hoặc trên desktop. Như mọi ngày.">Any file in File Explorer, Finder, your file manager or on the desktop. Like you always do.</p></article>
-        <article><span class="num">02</span>
-          <h3 data-vi="Giữ Shift">Hold Shift</h3>
-          <p data-vi="Vòng tròn kính hiện ra, chỉ với những việc hợp với file đó. Phím 1–8 chọn nhanh.">A glass wheel appears with only what fits that file. Keys 1–8 if you're in a hurry.</p></article>
-        <article><span class="num">03</span>
-          <h3 data-vi="Thả. Xong.">Drop. Done.</h3>
-          <p data-vi="File mới nằm ngay cạnh file gốc. Không thích? Bấm hoàn tác.">The result lands right next to the original. Changed your mind? Undo.</p></article>
-      </div>
-    </section>
-
-    <section class="g-band reveal" id="private">
-      <p class="g-kicker" data-vi="RIÊNG TƯ · KHÔNG GÌ RỜI KHỎI MÁY BẠN">PRIVATE · NOTHING LEAVES YOUR COMPUTER</p>
-      <p class="lab-intro-lede" data-vi="<span class='lab-intro-key'>Không tài khoản</span>, không theo dõi, <span class='lab-intro-key'>không tải file lên</span>. Chỉ đụng vào file bạn kéo. <span class='lab-intro-key'>Mã nguồn mở</span> để bạn tự kiểm tra."><span class="lab-intro-key">No account</span>, no tracking, <span class="lab-intro-key">no uploads</span>. It only touches the files you drag. <span class="lab-intro-key">Open source</span>, so you can check.</p>
-    </section>
-
-    <section id="film" class="g-band reveal">
-      <p class="g-kicker" data-vi="PHIM · 26 GIÂY">FILM · 26 SECONDS</p>
-      <h2 class="g-title" data-vi="Cách cũ bảy bước, cách mới một lần kéo">Seven steps the old way, one drag the new way</h2>
-      <div class="lab-stage is-plain">
-        <figure class="g-device">
-          <figcaption><i></i><i></i><i></i><span>why.mp4</span></figcaption>
-          <video controls muted loop playsinline preload="none" poster="/media/why-poster.jpg" data-auto>
-            <source src="/media/why.webm" type="video/webm" />
-            <source src="/media/why.mp4" type="video/mp4" />
-          </video>
-        </figure>
-      </div>
-    </section>
-
-    <section id="faq" class="g-band">
-      <p class="g-kicker">FAQ</p>
-      <h2 class="g-title reveal" data-vi="FAQ (không nghiêm túc lắm)">FAQ (not very serious)</h2>
-      <div class="g-faq">
-        <details class="reveal" open><summary data-vi="Rotae có miễn phí không?">Is Rotae free?</summary>
-        <p data-vi="Có, miễn phí 100% và mã nguồn mở (MIT). Không có bản Pro bí mật nào cả.">Yes, 100% free and open source (MIT). There is no secret Pro version.</p></details>
-        <details class="reveal"><summary data-vi="File của tôi có bị tải lên đâu không?">Do my files get uploaded?</summary>
-        <p data-vi="Không. Mọi thứ chạy trên máy bạn. Chỉ những việc ghi rõ như “Gửi sang điện thoại” hay “Dịch” mới dùng mạng, và chỉ khi bạn chọn.">No. Everything runs on your computer. Only actions that say so, like “To phone” or “Translate”, use the network, and only when you pick them.</p></details>
-        <details class="reveal"><summary data-vi="Sao Windows cảnh báo khi cài?">Why does Windows warn me?</summary>
-        <p data-vi="App mới chưa có chứng chỉ ký code trả phí nên SmartScreen chưa quen. Chọn More info → Run anyway. Mã nguồn công khai trên GitHub.">It is a new app without a paid code-signing certificate, so SmartScreen hasn't met it yet. Choose More info → Run anyway. The source is public on GitHub.</p></details>
-        <details class="reveal"><summary data-vi="Video và nhạc không chạy?">Video and audio don't work?</summary>
-        <p data-vi="Chúng cần FFmpeg miễn phí. Windows: Cài đặt › Tiện ích thêm › Tải về, một lần là xong. Linux: bộ cài tự cài FFmpeg (hoặc: sudo apt install ffmpeg). Mac: brew install ffmpeg.">They need the free FFmpeg. Windows: Settings › Add-ons › Download, one time. Linux: the installer brings it along (or: sudo apt install ffmpeg). Mac: brew install ffmpeg.</p></details>
-        <details class="reveal"><summary data-vi="Có bản cho Linux không?">Is there a Linux version?</summary>
-        <p data-vi="Có, cho Ubuntu, Debian, Kali, Fedora và các bản khác (x86-64): một dòng lệnh trong Terminal, hoặc gói .deb, .rpm, AppImage trên GitHub. Kéo file tới dải sáng ở mép màn hình, hoặc giữ Shift khi kéo trên X11. Bật Chế độ pentest trong Cài đặt để có thêm công cụ forensics, phân tích gói tin, recon và CTF, mỗi công cụ chạy trong sandbox.">Yes, for Ubuntu, Debian, Kali, Fedora and others (x86-64): one line in a terminal, or the .deb, .rpm and AppImage on GitHub. Drag a file to the glowing strip at the screen edge, or hold Shift while dragging on X11. Turn on Pentest user mode in Settings for forensics, capture analysis, recon and CTF tools, each running in a sandbox.</p></details>
-        <details class="reveal"><summary data-vi="Có bản cho Mac không?">Is there a Mac version?</summary>
-        <p data-vi="Có, cho Mac chip Apple (M1 trở lên) với macOS 14 trở lên: dán cùng dòng lệnh curl ở trên vào Terminal. Script kiểm tra SHA-256 và chữ ký. Rotae chưa được ký bởi nhà phát triển Apple nên lần mở đầu macOS sẽ hỏi: System Settings › Privacy &amp; Security › Open Anyway. Nhấn vào file trong Finder, giữ Shift rồi kéo lên vòng tròn. Bản Mac còn tóm tắt, dịch và che thông tin riêng bằng AI ngay trên máy.">Yes, for Apple silicon Macs (M1 or later) on macOS 14 or later: paste the same curl line into Terminal. The script checks the SHA-256 and signature. Rotae isn't signed by an Apple developer yet, so macOS asks the first time: System Settings › Privacy &amp; Security › Open Anyway. Press on a file in Finder, hold Shift and drag onto the wheel. The Mac version can also summarize, translate and hide private details with on-device AI.</p></details>
-        <details class="reveal"><summary data-vi="App ở đâu sau khi cài?">Where is the app after installing?</summary>
-        <p data-vi="Nó sống lặng lẽ: Windows ở khay hệ thống cạnh đồng hồ, Mac ở thanh menu trên cùng, Linux ở khay hoặc thanh trên cùng tuỳ màn hình desktop. Không cần mở cửa sổ nào, cứ kéo file và giữ Shift.">It lives quietly: on Windows in the system tray by the clock, on a Mac in the menu bar, on Linux in the tray or top bar, depending on your desktop. No window to keep open; just drag a file and hold Shift.</p></details>
-      </div>
-    </section>
-
-    <section class="g-band reveal" id="install">
-      <p class="g-kicker" data-vi="CÀI ĐẶT · WINDOWS 10/11 · MAC · LINUX">INSTALL · WINDOWS 10/11 · MAC · LINUX</p>
-      <h2 class="g-title" data-vi="File của bạn đang chờ">Your files are waiting</h2>
-      <div class="desk-only">
-        <div class="os-row"><div class="os-tabs hdr-seg" role="group" aria-label="Operating system"><button type="button" data-os="win">Windows</button><button type="button" data-os="mac">macOS</button><button type="button" data-os="linux">Linux</button></div><span class="os-found" hidden><span data-found="win" data-vi="✓ Đã chọn sẵn cho máy Windows của bạn">✓ Picked for your Windows PC</span><span data-found="mac" data-vi="✓ Đã chọn sẵn cho máy Mac của bạn">✓ Picked for your Mac</span><span data-found="linux" data-vi="✓ Đã chọn sẵn cho máy Linux của bạn">✓ Picked for your Linux computer</span></span><span class="os-warn" data-warn="intel" hidden data-vi="Máy Mac này có vẻ dùng chip Intel, còn bản Mac cần chip Apple (M1 trở lên).">This Mac seems to have an Intel chip; Rotae for Mac needs Apple silicon (M1 or later).</span><span class="os-warn" data-warn="arm" hidden data-vi="Máy này có vẻ dùng chip ARM, còn bản Linux hiện chỉ có cho x86-64.">This computer seems to have an ARM chip; the Linux version is x86-64 only for now.</span></div>
-        <div class="g-cmd" data-os-show="win">
-          <span aria-hidden="true">PS&gt;</span>
-          <code class="cmdtext">powershell -c &quot;irm https://rotae.nhaajt.com/install.ps1 | iex&quot;</code>
-          <button type="button" class="g-btn copy-cmd" data-vi="Chép">Copy</button>
-        </div>
-        <div class="g-cmd" data-os-show="mac linux">
-          <span aria-hidden="true">$</span>
-          <code class="cmdtext">curl -fsSL https://rotae.nhaajt.com/install.sh | sh</code>
-          <button type="button" class="g-btn copy-cmd" data-vi="Chép">Copy</button>
-        </div>
-      </div>
-      <button class="g-btn share-again on-phone-inline" data-vi="Gửi link sang máy tính">Send the link to my computer</button>
-      <div class="g-two" data-os-show="win">
-        <p><b data-vi="Một dòng trong PowerShell.">One line in PowerShell.</b> <span data-vi="Tải bộ cài từ GitHub Releases, kiểm tra SHA-256 rồi cài lặng lẽ, chỉ cho tài khoản của bạn. Chạy lại để cập nhật.">Downloads the installer from GitHub Releases, checks its SHA-256 and installs it quietly, for your user only. Run it again to update.</span> <a href="/install.ps1" data-vi="Đọc script trước">Read the script first</a></p>
-        <p><b data-vi="Hoặc bộ cài.">Or the installer.</b> <span data-vi="Chưa ký code nên Windows sẽ hỏi trước khi chạy: More info, rồi Run anyway.">It isn't signed yet, so Windows asks before running it: More info, then Run anyway.</span> <a class="dl" href="https://github.com/nhaajtt/rotae/releases/latest" data-vi="Tải .exe">Download .exe</a></p>
-      </div>
-      <div class="g-two" data-os-show="mac">
-        <p><b data-vi="Một dòng trong Terminal.">One line in Terminal.</b> <span data-vi="Cài Rotae.app vào Applications và lệnh rotae, không cần mật khẩu. Script kiểm tra SHA-256 và chữ ký; lần mở đầu macOS sẽ hỏi: Privacy &amp; Security › Open Anyway. Chạy lại để cập nhật; thêm <code>--uninstall</code> để gỡ.">Installs Rotae.app in Applications and the rotae command, no password. It checks the SHA-256 and signature; the first time, macOS asks: Privacy &amp; Security › Open Anyway. Run it again to update; add <code>--uninstall</code> to remove it.</span> <a href="/install.sh" data-vi="Đọc script trước">Read the script first</a></p>
-        <p><b data-vi="Hoặc file .dmg.">Or the .dmg.</b> <span data-vi="Chưa notarize nên macOS sẽ chặn lần đầu: System Settings › Privacy &amp; Security › Open Anyway.">It isn't notarized yet, so macOS blocks it the first time: System Settings › Privacy &amp; Security › Open Anyway.</span> <a href="https://github.com/nhaajtt/rotae/releases/latest/download/Rotae-mac-arm64.dmg" data-vi="Tải .dmg">Download .dmg</a></p>
-      </div>
-      <div class="g-two" data-os-show="linux">
-        <p><b data-vi="Một dòng trong Terminal.">One line in a terminal.</b> <span data-vi="Chọn gói hợp với máy (.deb cho Ubuntu, Debian, Kali; .rpm cho Fedora; AppImage cho bản khác), kiểm tra SHA-256 rồi cài. Thêm <code>--pentest</code> để cài luôn công cụ cho Chế độ pentest trên Kali.">Picks the package that fits (.deb for Ubuntu, Debian and Kali, .rpm for Fedora, AppImage anywhere else), checks its SHA-256 and installs it. Add <code>--pentest</code> to also install the tools Pentest user mode uses on Kali.</span> <a href="/install.sh" data-vi="Đọc script trước">Read the script first</a></p>
-        <p><b data-vi="Hoặc tự chọn gói.">Or pick a package.</b> <span data-vi="Có .deb, .rpm và AppImage trên GitHub Releases.">The .deb, .rpm and AppImage are on GitHub Releases.</span> <a href="https://github.com/nhaajtt/rotae/releases/latest" data-vi="Mở Releases">Open Releases</a></p>
-      </div>
-      <p class="g-fine" data-vi="Một phút cài đặt, không đăng ký, không drama.">A minute to install, no signup, no drama.</p>
-    </section>
-
-    <section class="g-band reveal" id="feedback">
-      <p class="g-kicker" data-vi="GÓP Ý">FEEDBACK</p>
-      <h2 class="g-title" data-vi="Gặp lỗi, hay có ý tưởng?">Something wrong, or an idea?</h2>
-      <form class="g-form" id="fb-form">
-        <textarea id="fb-text" maxlength="4000" rows="5" required placeholder="What happened, or what would you like Rotae to do?" data-vi-ph="Chuyện gì đã xảy ra, hoặc bạn muốn Rotae làm được gì?"></textarea>
-        <input id="fb-contact" type="text" maxlength="200" autocomplete="off" placeholder="How to reach you, if you want an answer (optional)" data-vi-ph="Cách liên lạc với bạn, nếu bạn muốn được trả lời (không bắt buộc)" />
-        <div class="g-form-row">
-          <button type="submit" class="g-btn" id="fb-send" data-vi="Gửi">Send</button>
-          <span class="g-fine" id="fb-note" data-vi="Chỉ những gì bạn viết ở đây được gửi đi, kèm số phiên bản.">Only what you write here is sent, with the version number.</span>
-        </div>
-      </form>
-    </section>
-  </main>
-
-  <footer class="g-foot">
-    <p><span data-vi="Làm ra vì chán bởi">Built out of boredom by</span> Nhaajt. <span data-vi="Chỉ đụng vào file bạn kéo, hứa đấy.">Only touches the files you drag, promise.</span> <span data-vi="Thấy hay thì">Enjoying it?</span> <a href="https://github.com/nhaajtt/rotae" target="_blank" rel="noopener">★ <span data-vi="thả sao trên GitHub">Star it on GitHub</span></a>.</p>
-    <p><a href="https://github.com/nhaajtt/rotae">GitHub</a> · <a href="https://github.com/nhaajtt/rotae/releases" data-vi="Các phiên bản">Releases</a> · <a href="https://github.com/nhaajtt/rotae/blob/master/LICENSE">MIT</a></p>
-    <p class="g-kicker">© 2026 Nhaajt · Rotae</p>
-  </footer>
-</div>
-
-<dialog class="jump" id="jump" aria-label="Jump to">
-  <input type="text" id="jumpIn" autocomplete="off" spellcheck="false" placeholder="Jump to…" data-vi-ph="Đi tới…" />
-  <ul id="jumpList" role="listbox"></ul>
-</dialog>
-
-<script src="/main.js" defer></script>
-<script type="module" src="/backdrop.js"></script>
+  <div class="name" id="name"><p>Rotae</p></div>
+</footer>
 </body>
 </html>
