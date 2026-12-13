@@ -17,6 +17,8 @@ permissions:
   contents: read
 jobs:
   release:
+    # not for the add-on builds, which are releases of their own
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     # Xcode 26 or later: real Liquid Glass, the layered icon and Shortcuts actions need its SDK
     runs-on: macos-26
     permissions:

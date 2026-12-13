@@ -1,0 +1,52 @@
+# whisper.cpp publishes no Linux program, so the one Rotae downloads is built here, from the
+# official source at a fixed commit, on an older Ubuntu so that it runs on most distributions
+# (glibc 2.35 and later). Run by hand; then put the archive's checksum in engines/addons.rs.
+name: whisper for Linux
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      TAG: whisper-1.9.6
+      COMMIT: 96ec4d9823e9d0211944172da35f9f29134af990
+    steps:
+      - name: Source
+        run: |
+          git init -q src && cd src
+          git fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp "$COMMIT"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+      # one library per processor generation; the program picks the right one when it starts
+      - name: Build
+        run: |
+          cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
+            -DGGML_OPENMP=OFF -DBUILD_SHARED_LIBS=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
+          cmake --build build -j "$(nproc)"
+      - name: Pack
+        run: |
+          mkdir whisper
+          cp build/bin/whisper-cli src/LICENSE whisper/
+          for lib in libwhisper.so.1 libggml.so.1 libggml-base.so.1; do cp -L "build/bin/$lib" whisper/ || cp -L "$(find build -name "$lib" | head -1)" whisper/; done
+          cp build/bin/libggml-cpu-*.so whisper/
+          strip whisper/whisper-cli whisper/*.so*
+          objdump -T whisper/* 2>/dev/null | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1
+      - name: Try it
+        run: |
+          curl -fsSL -o base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin
+          (cd / && "$GITHUB_WORKSPACE/whisper/whisper-cli" -m "$GITHUB_WORKSPACE/base.bin" -f "$GITHUB_WORKSPACE/src/samples/jfk.wav" -nt) | tee said.txt
+          grep -qi "ask not what your country can do for you" said.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - whisper | gzip -n9 > whisper-cli-linux-x64.tar.gz
+          sha256sum whisper-cli-linux-x64.tar.gz
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" --title "whisper.cpp 1.9.6 for Linux" \
+            --notes "The speech-to-text program Rotae downloads on Linux, built from github.com/ggml-org/whisper.cpp at $COMMIT by the workflow whisper-linux.yml. MIT licence, included. Rotae itself is in the release marked Latest." \
+            whisper-cli-linux-x64.tar.gz
