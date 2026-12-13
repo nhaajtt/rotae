@@ -154,6 +154,14 @@ pub fn merge(paths: &[PathBuf], progress: Progress) -> Result<Vec<PathBuf>> {
     Ok(vec![out])
 }
 
+/// The first page as a small picture, for showing the file itself.
+pub fn cover(path: &Path, size: u32) -> Option<image::RgbaImage> {
+    let doc = load(path).ok()?;
+    let page = doc.pages().iter().next()?;
+    let im = page.render_with_config(&PdfRenderConfig::new().set_target_width(size as _).set_maximum_height(size as _)).ok()?.as_image().ok()?;
+    Some(im.into_rgba8())
+}
+
 /// Small page previews (JPEG data URLs) for the page and signature editors.
 #[tauri::command]
 /// `only`: one entry per page, but only that page is drawn (the others are empty), for editors

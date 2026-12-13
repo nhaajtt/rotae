@@ -2,6 +2,15 @@
 
 ## Next
 
+- A new look for the whole app. The wheel is real glass now: it bends what is on your screen behind it, and the file
+  you drag stands in the middle as its own picture.
+- The main window hangs on a wheel of the same glass, in front of the picture you are working on or your own desktop.
+- Files are shown as their own thumbnails everywhere: activity, shelf, renaming, the progress card, PDF pages.
+- The progress card is a ring around your file. Drag the finished picture from it straight into another app.
+- The first start lets you try the wheel on a practice file before you use your own.
+- Recipes are put together by clicking the steps; the Wheel page shows the wheel itself, and you click an action to move it.
+- "Reduce transparency" swaps the glass for a plain wheel. The colour choice in the tray is gone.
+- New installs start in English; Vietnamese is one click away in Settings.
 - Fixed: making a 10-bit video (an iPhone's HDR videos) fit a size no longer fails.
 
 ## 1.3.1

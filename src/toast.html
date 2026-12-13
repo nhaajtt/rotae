@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-accent="gold">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" href="data:," />
@@ -8,35 +8,36 @@
     <script type="module" src="./toast.js"></script>
   </head>
   <body>
-    <section id="card" class="shadow-sheet" role="status" aria-live="polite">
-      <header>
-        <span id="state" class="tag">Working</span>
-        <span id="title">Working</span>
-        <button id="close" class="icon" title="Close" aria-label="Close">✕</button>
-      </header>
-      <div class="bar"><i id="fill"></i></div>
-      <footer>
-        <span id="count" class="label">0 of 1 saved</span>
-        <span id="queue" class="label"></span>
-        <button id="drag" class="btn btn-ghost" hidden title="Drag the result into another app">⠿ Drag</button>
-        <button id="undo" class="btn btn-ghost" hidden title="Move the new files to the Recycle Bin">Undo</button>
-        <button id="show" class="btn btn-ghost" hidden>Show ›</button>
-      </footer>
-      <p id="error" hidden></p>
+    <section id="card" role="status" aria-live="polite">
+      <div id="ring"><button id="drag" type="button" title="Drag the result into another app" aria-label="Drag the result into another app"></button></div>
+      <div class="says">
+        <p id="title">Working</p>
+        <p class="line"><span id="state" class="heard">Working</span><span id="count"></span> <span id="queue"></span></p>
+        <p id="error" hidden></p>
+        <div class="keys">
+          <button id="show" type="button" class="key ink" hidden>Show</button>
+          <button id="undo" type="button" class="key" hidden title="Move the new files to the Recycle Bin">Undo</button>
+        </div>
+        <div id="upd">
+          <p class="line" id="updnote">Updates are signed and installed in a few seconds.</p>
+          <div class="keys">
+            <button id="install" type="button" class="key ink">Install</button>
+            <button id="later" type="button" class="key">Later</button>
+          </div>
+        </div>
+      </div>
+      <button id="close" type="button" title="Close" aria-label="Close">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m2 2 8 8m0-8-8 8" /></svg>
+      </button>
       <div id="fail">
         <p id="why"></p>
         <p id="how"></p>
-        <div class="fix-row">
-          <button id="fixbtn" class="btn primary"></button>
-          <button id="retry" class="btn" hidden>Try again</button>
-          <button id="details" class="btn btn-ghost">Details</button>
-          <button id="report" class="btn btn-ghost" title="Report this problem on GitHub">Report</button>
+        <div class="keys">
+          <button id="fixbtn" type="button" class="key ink"></button>
+          <button id="retry" type="button" class="key" hidden>Try again</button>
+          <button id="details" type="button" class="key">Details</button>
+          <button id="report" type="button" class="key" title="Report this problem on GitHub">Report</button>
         </div>
-      </div>
-      <div id="upd">
-        <span class="label" id="updnote">Updates are signed and installed in a few seconds.</span>
-        <button id="later" class="btn btn-ghost">Later</button>
-        <button id="install" class="btn">Install</button>
       </div>
     </section>
   </body>

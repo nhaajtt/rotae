@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager};
 
-pub const ACCENTS: [&str; 7] = ["gold", "noir", "oxblood", "navy", "racing", "violet", "graphite"];
 pub const THEMES: [&str; 3] = ["system", "light", "dark"];
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -11,7 +10,6 @@ pub struct Settings {
     pub enabled: bool,
     /// Only react to drags that start in File Explorer or on the desktop.
     pub explorer_only: bool,
-    pub accent: String,
     pub theme: String,
     /// system | en | vi
     pub lang: String,
@@ -53,7 +51,7 @@ pub struct Watch {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: true, explorer_only: true, accent: "violet".into(), theme: "system".into(), vt_key: String::new(), watches: Vec::new(), peek: true, ..Self::blank() }
+        Self { enabled: true, explorer_only: true, theme: "system".into(), vt_key: String::new(), watches: Vec::new(), peek: true, ..Self::blank() }
     }
 }
 
@@ -62,9 +60,8 @@ impl Settings {
         Self {
             enabled: true,
             explorer_only: true,
-            accent: String::new(),
             theme: String::new(),
-            lang: "system".into(),
+            lang: "en".into(),
             vt_key: String::new(),
             watches: Vec::new(),
             peek: true,

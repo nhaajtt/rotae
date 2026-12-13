@@ -5,7 +5,7 @@ import { extOf, kindOf } from './menu.js';
 import { t } from './i18n.js';
 import { initTheme } from './theme.js';
 
-initTheme();
+initTheme({ bar: true });
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
@@ -38,7 +38,7 @@ async function show(p) {
   $('meta').textContent = info ? (info.is_dir ? `${info.items} items` : size(info.size)) : '';
   const src = convertFileSrc(p);
   const k = info?.is_dir ? 'folder' : kindOf(p);
-  if (info?.warning) view.append(el('p', { className: 'warn', textContent: `⚠ ${info.warning}` }));
+  if (info?.warning) view.append(el('p', { className: 'warn', textContent: info.warning }));
   if (k === 'image' && !['heic', 'heif', 'dng', 'cr2', 'cr3', 'nef', 'arw', 'orf', 'rw2', 'raf', 'jxr'].includes(extOf(p))) {
     // a picture or video the webview can't decode falls back to the info panel
     const fallback = () => my === shown && view.replaceChildren(infoPanel(info, p));

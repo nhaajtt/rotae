@@ -507,7 +507,10 @@ export function menuFor(paths, apps = []) {
   addPentest(raw, kind);
   const all = [...raw.items, ...(raw.extra || [])].map((it) => ({ ...it, id: idOf(it) }));
   const hidden = new Set(p.hidden?.[kind] || []);
-  const score = (it) => p.usage?.[`${kind}:${it.id}`] || 0;
+  // put on the wheel by the user, then used most
+  const pinned = new Set(p.pinned?.[kind] || []);
+  const score = (it) => (pinned.has(it.id) ? Infinity : p.usage?.[`${kind}:${it.id}`] || 0);
+  const byUse = ([a, i], [b, j]) => (score(a) === score(b) ? i - j : score(b) - score(a));
   const base = raw.items.length;
   // wheel items by default, plus extra ones the user has actually used
   const cand = all.filter((it, i) => !hidden.has(it.id) && (i < base || score(it) > 0));
@@ -517,7 +520,7 @@ export function menuFor(paths, apps = []) {
     const keep = new Set(
       cand
         .map((it, i) => [it, i])
-        .sort((a, b) => score(b[0]) - score(a[0]) || a[1] - b[1])
+        .sort(byUse)
         .slice(0, MAX - 1)
         .map(([it]) => it),
     );
@@ -526,14 +529,14 @@ export function menuFor(paths, apps = []) {
     const rest = all
       .map((it, i) => [it, i])
       .filter(([it]) => !keep.has(it) && defaultOf(it))
-      .sort((a, b) => score(b[0]) - score(a[0]) || a[1] - b[1])
+      .sort(byUse)
       .slice(0, MORE_RING)
       .map(([it]) => ({ ...defaultOf(it), label: it.label, title: defaultOf(it).title || it.label, from: it.id }));
     const allItem = { label: 'All…', more: true };
     items = [...cand.filter((it) => keep.has(it)), { ...MORE, sub: [...rest, allItem], def: rest.length }];
   }
-  const pinned = all.find((it) => it.id === p.center?.[kind]);
-  const center = (pinned && defaultOf(pinned)) || raw.center;
+  const central = all.find((it) => it.id === p.center?.[kind]);
+  const center = (central && defaultOf(central)) || raw.center;
   return { center, items, all, kind };
 }
 

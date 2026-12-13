@@ -8,19 +8,19 @@
     <script type="module" src="./shelf.js"></script>
   </head>
   <body>
-    <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
     <header data-tauri-drag-region>
-      <span class="mark" data-tauri-drag-region>⇄</span>
-      <b data-tauri-drag-region>Shelf</b>
-      <span id="count" class="muted" data-tauri-drag-region></span>
-      <button id="close" class="icon" title="Hide (files stay)" aria-label="Hide (files stay)">✕</button>
+      <h1 data-tauri-drag-region>Shelf</h1>
+      <span id="count" data-tauri-drag-region></span>
+      <button id="close" type="button" title="Hide (files stay)" aria-label="Hide (files stay)">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m2 2 8 8m0-8-8 8" /></svg>
+      </button>
     </header>
     <ul id="list"></ul>
     <p id="empty">Drop files here to keep them for later, from any folder. Drag them out when you need them.</p>
     <footer>
-      <button id="all" class="btn primary" title="Drag every file out at once">⠿ Drag all</button>
-      <button id="act" class="btn">Actions</button>
-      <button id="clear" class="btn">Clear</button>
+      <button id="all" type="button" class="key ink" title="Drag every file out at once">Drag all</button>
+      <button id="act" type="button" class="key">Actions</button>
+      <button id="clear" type="button" class="key">Clear</button>
     </footer>
   </body>
 </html>

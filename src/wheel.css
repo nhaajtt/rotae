@@ -1,0 +1,56 @@
+/* The glass wheel's labels and middle; the glass itself is drawn by glass.js. The labels are
+   white and black in both themes: they stand on glass over anything. */
+.wheel {
+  position: relative;
+  user-select: none;
+}
+.wheel canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.wheel .labels,
+.wheel .middle {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+.wheel .middle {
+  display: grid;
+  justify-items: center;
+  width: var(--middle, 92px);
+  color: #272524;
+  text-align: center;
+  opacity: 0;
+}
+.wheel .tagged {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 132px;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 99px;
+  background: #fff;
+  color: #272524;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  opacity: 0;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+.wheel .tagged i {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.5;
+}
+.wheel .tagged.hot {
+  z-index: 1;
+  background: #272524;
+  color: #fff;
+}

@@ -9,6 +9,7 @@ mod lib_tests;
 mod naming;
 #[cfg(windows)]
 mod path;
+mod pictures;
 mod platform;
 mod settings;
 mod share;
@@ -283,6 +284,9 @@ pub fn run() {
             windows::shelf_add,
             windows::shelf_take,
             windows::drag_icon,
+            windows::title_bar,
+            pictures::thumb,
+            pictures::desktop_picture,
             windows::open_peek,
             windows::read_text,
             windows::file_info,

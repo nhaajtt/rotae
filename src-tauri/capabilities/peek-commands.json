@@ -11,6 +11,7 @@
     "allow-open-hub",
     "allow-pdf-thumbs",
     "allow-read-text",
-    "allow-reveal"
+    "allow-reveal",
+    "allow-title-bar"
   ]
 }

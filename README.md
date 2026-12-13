@@ -36,9 +36,9 @@ Everything else is one search away under **More**.
 
 | Every action, searchable | Settings and add-ons |
 |---|---|
-| <img src="docs/media/screens/actions.jpg" alt="The Rotae window listing every action for a photo" /> | <img src="docs/media/screens/settings.jpg" alt="Settings with language, quick look and add-ons" /> |
+| <img src="docs/media/screens/actions.jpg" alt="The Rotae window with every action for a photo" /> | <img src="docs/media/screens/settings.jpg" alt="Settings with language, quick look and add-ons" /> |
 | **First launch** | **Editors** (crop, background, redact, trim, PDF pages, signature) |
-| <img src="docs/media/screens/welcome.jpg" alt="Welcome screen explaining the Shift + drag gesture" /> | <img src="docs/media/screens/editor.jpg" alt="Crop editor with aspect presets" /> |
+| <img src="docs/media/screens/welcome.jpg" alt="The first start: a practice file and the open glass wheel" /> | <img src="docs/media/screens/editor.jpg" alt="Crop editor with aspect presets" /> |
 
 ## What it can do
 

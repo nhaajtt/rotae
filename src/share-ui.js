@@ -1,45 +1,47 @@
 import { invoke } from '@tauri-apps/api/core';
-import { addView, h, LINUX, name, secretField, settings, settingsSections, shared } from './ui.js';
+import { addView, errorLine, h, key, LINUX, part, secretField, settings, settingsSections, shared } from './ui.js';
 
-// "To phone" and "Upload link": opened from the wheel or the Actions list with the files.
-
-const chips = () => h('div', { class: 'files' }, shared.files.slice(0, 12).map((p) => h('span', { class: 'chip', title: p }, name(p))));
+// "To phone" and "Upload link": opened from the wheel or the Actions page with the files.
 
 addView({
   id: 'phone',
   label: 'To phone',
-  glyph: '▯',
   order: 2,
   hidden: true,
   async render(root) {
-    root.append(h('h1', {}, 'Send to phone'), chips());
-    const box = h('div', { class: 'card glass', style: 'display:flex;gap:20px;align-items:center' }, h('p', { class: 'muted' }, 'Preparing…'));
-    root.append(box);
+    if (!shared.files.length) return shared.show('actions');
+    const box = h('div', { class: 'phone' }, h('p', { class: 'lead' }, 'Preparing…'));
+    root.append(shared.subject('Send to phone'), box);
     try {
       const s = await invoke('share_lan', { paths: shared.files });
-      const qr = h('div', { style: 'background:#fff;padding:10px;border-radius:12px;line-height:0' });
+      const qr = h('div', { class: 'qr' });
       qr.innerHTML = s.qr;
-      const left = h('span', { class: 'tag' }, `${s.minutes}:00`);
+      const left = h('p', { class: 'left', translate: 'no' }, `${s.minutes}:00`);
       const end = Date.now() + s.minutes * 60000;
       const tick = setInterval(() => {
         const ms = end - Date.now();
         if (ms <= 0 || !left.isConnected) {
           clearInterval(tick);
-          left.textContent = 'expired';
+          left.textContent = '0:00';
           return;
         }
         left.textContent = `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
       }, 1000);
       box.replaceChildren(
         qr,
-        h('div', {},
-          h('p', { style: 'margin-top:0' }, 'Scan with the phone camera. The phone must be on the same Wi-Fi.'),
-          h('p', { class: 'mono', style: 'font-size:12px;word-break:break-all' }, s.url),
-          h('p', { class: 'muted' }, 'Link works for ', left, '. Only this file is reachable, only from your network, and nothing can be sent back. Windows may ask once to allow Rotae on private networks.'),
+        h(
+          'div',
+          {},
+          left,
+          h('p', { class: 'lead' }, 'Scan with the phone camera. The phone must be on the same Wi-Fi.'),
+          h('p', { class: 'code', translate: 'no' }, s.url),
+          h('p', { class: 'soft' }, 'Only this file can be reached, only from your network, and nothing can be sent back. Windows may ask once to allow Rotae on private networks.'),
         ),
       );
     } catch (e) {
-      box.replaceChildren(h('p', { class: 'tag err' }, String(e)));
+      const err = errorLine();
+      err.say(e);
+      box.replaceChildren(err);
     }
   },
 });
@@ -47,34 +49,35 @@ addView({
 addView({
   id: 'upload',
   label: 'Upload',
-  glyph: '☁',
   order: 3,
   hidden: true,
   async render(root) {
-    root.append(h('h1', {}, 'Upload link'), chips());
-    const box = h('div', { class: 'card glass' }, h('p', { class: 'muted' }, 'Uploading to your Cloudflare R2 bucket…'));
-    root.append(box);
+    if (!shared.files.length) return shared.show('actions');
+    const box = h('div', {}, h('p', { class: 'lead' }, 'Uploading to your Cloudflare R2 bucket…'));
+    root.append(shared.subject('Upload link'), box);
     try {
       const links = await invoke('share_r2', { paths: shared.files });
-      box.replaceChildren(h('p', { style: 'margin-top:0' }, 'Links copied to the clipboard:'), ...links.map((l) => h('p', { class: 'mono', style: 'font-size:12px;word-break:break-all' }, l)));
+      box.replaceChildren(h('p', { class: 'lead' }, 'Links copied to the clipboard:'), ...links.map((l) => h('p', { class: 'code', translate: 'no' }, l)), key('Settings', () => shared.show('settings')));
     } catch (e) {
-      box.replaceChildren(h('p', { class: 'tag err' }, String(e)));
+      const err = errorLine();
+      err.say(e);
+      box.replaceChildren(err, h('p', {}, ' '), key('Settings', () => shared.show('settings')));
     }
   },
 });
 
 settingsSections.push(async (s) => {
-  const field = (key, label, hint, type = 'text', ph = '') => {
-    const i = h('input', { type, value: s[key] || '', placeholder: ph, style: 'flex:1;min-width:240px', autocomplete: 'off' });
-    if (type === 'password') secretField(i, key);
-    else i.onchange = () => settings.set({ [key]: i.value.trim() }).catch((e) => invoke('ui_log', { msg: `setting failed: ${e}` }));
-    return h('label', { class: 'field' }, h('div', { class: 'what' }, label, hint && h('small', {}, hint)), i);
+  const field = (id, label, hint, type = 'text', ph = '') => {
+    const i = h('input', { type, value: s[id] || '', placeholder: ph, autocomplete: 'off' });
+    if (type === 'password') secretField(i, id);
+    else i.onchange = () => settings.set({ [id]: i.value.trim() }).catch((e) => invoke('ui_log', { msg: `setting failed: ${e}` }));
+    return h('label', { class: 'row' }, h('div', { class: 'what' }, label, hint && h('small', {}, hint)), i);
   };
-  return h(
-    'div',
-    { class: 'card glass' },
-    h('div', { class: 'label', style: 'padding-bottom:6px' }, 'Claude and Cloudflare R2'),
-    h('p', { class: 'muted', style: 'margin-top:0' }, LINUX ? 'Keys are kept in your desktop keyring when there is one, otherwise in a settings file only you can read. Files are sent only when you pick Translate, Summarize or Upload link.' : 'Keys are stored encrypted for your Windows account. Files are sent only when you pick Translate, Summarize or Upload link.'),
+  return part(
+    'Claude and Cloudflare R2',
+    LINUX
+      ? 'Keys are kept in your desktop keyring when there is one, otherwise in a settings file only you can read. Files are sent only when you pick Translate, Summarize or Upload link.'
+      : 'Keys are stored encrypted for your Windows account. Files are sent only when you pick Translate, Summarize or Upload link.',
     field('anthropic_key', 'Claude API key', 'For Translate and Summarize on text files.', 'password', 'sk-ant-…'),
     field('r2_account', 'R2 account ID', null),
     field('r2_bucket', 'R2 bucket', null),

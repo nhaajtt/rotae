@@ -16,6 +16,7 @@
     "allow-run-action",
     "allow-sandbox-ok",
     "allow-shelf-add",
+    "allow-thumb",
     "allow-tools-status",
     "allow-ui-log"
   ]

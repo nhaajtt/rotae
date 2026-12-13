@@ -11,12 +11,12 @@ export const flows = [
   {
     name: 'wheel: dropping on a wedge runs that action on the dragged files',
     path: '/overlay.html',
-    size: [460, 460],
+    size: [560, 560],
     async run(p, assert) {
       await show(p, [png]);
-      await p.waitFor(`document.querySelector('svg#wheel.open')`);
+      await p.waitFor(`document.querySelector('#wheel.open')`);
       await p.sleep(300);
-      await p.emit('overlay:drop', [230, 120]);
+      await p.emit('overlay:drop', [280, 170]);
       await p.waitFor(`window.__calls.some(c => c[0] === 'overlay_hide')`);
       const ran = [...(await p.calls('run_action')), ...(await p.calls('open_editor')), ...(await p.calls('open_hub'))];
       assert.equal(ran.length, 1, JSON.stringify(await p.calls()));
@@ -26,16 +26,16 @@ export const flows = [
   {
     name: 'wheel: number keys pick a wedge (run on release), 0 closes',
     path: '/overlay.html',
-    size: [460, 460],
+    size: [560, 560],
     async run(p, assert) {
       await show(p, [pdf]);
-      await p.waitFor(`document.querySelector('svg#wheel.open')`);
+      await p.waitFor(`document.querySelector('#wheel.open')`);
       await p.sleep(300);
       await p.emit('overlay:key', 0);
       await p.waitFor(`window.__calls.some(c => c[0] === 'overlay_hide')`);
       assert.equal((await p.calls('run_action')).length, 0);
       await show(p, [pdf]);
-      await p.waitFor(`document.querySelector('svg#wheel.open')`);
+      await p.waitFor(`document.querySelector('#wheel.open')`);
       await p.sleep(300);
       await p.emit('overlay:key', 1);
       // the key only picks the wedge; letting go of the mouse anywhere then runs it
@@ -48,7 +48,7 @@ export const flows = [
   {
     name: 'wheel: a disguised program shows the warning rim',
     path: '/overlay.html',
-    size: [460, 460],
+    size: [560, 560],
     async run(p, assert) {
       await show(p, ['C:\\Downloads\\invoice.pdf.exe'], { warnings: ['invoice.pdf.exe: looks like .pdf but is a program'] });
       await p.waitFor(`document.body.classList.contains('warn')`);
@@ -58,14 +58,14 @@ export const flows = [
   {
     name: 'wheel: hover lights a wedge and drop in the middle runs the centre action',
     path: '/overlay.html',
-    size: [460, 460],
+    size: [560, 560],
     async run(p, assert) {
       await show(p, ['C:\\samples\\clip.mp4']);
-      await p.waitFor(`document.querySelector('svg#wheel.open')`);
+      await p.waitFor(`document.querySelector('#wheel.open')`);
       await p.sleep(300);
-      await p.emit('overlay:move', [230, 120]);
+      await p.emit('overlay:move', [280, 170]);
       await p.waitFor(`document.querySelector('#wheel .hot')`);
-      await p.emit('overlay:drop', [230, 230]);
+      await p.emit('overlay:drop', [280, 280]);
       await p.waitFor(`window.__calls.some(c => c[0] === 'overlay_hide')`);
       const ran = [...(await p.calls('run_action')), ...(await p.calls('open_editor'))];
       assert.equal(ran.length, 1);
@@ -78,7 +78,7 @@ export const flows = [
     path: '/hub.html',
     scn: { hub_take: { view: 'actions', paths: [png] } },
     async run(p, assert) {
-      await p.waitFor(`document.querySelectorAll('.list > *').length > 3`);
+      await p.waitFor(`document.querySelectorAll('.list [role=option]').length > 3`);
       await p.eval(`document.querySelector('input.search').value = 'jpg'; document.querySelector('input.search').dispatchEvent(new Event('input'))`);
       await p.sleep(100);
       await p.eval(`document.querySelector('input.search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
@@ -96,7 +96,7 @@ export const flows = [
       await p.waitFor(`document.querySelector('input.search')`);
       await p.eval(`document.querySelector('input.search').value = 'zzzzqqq'; document.querySelector('input.search').dispatchEvent(new Event('input'))`);
       await p.sleep(150);
-      assert.equal(await p.eval(`document.querySelectorAll('.list > .row, .list > button').length`), 0);
+      assert.equal(await p.eval(`document.querySelectorAll('.list [role=option]').length`), 0);
     },
   },
   {
@@ -141,6 +141,7 @@ export const flows = [
     async run(p, assert) {
       await p.waitFor(`/Make smaller/.test(document.querySelector('main').textContent)`);
       assert.match(await p.text('main'), /Convert to PNG/);
+      assert.ok(await p.eval(`document.querySelector('main .why, main .error, main [data-fix]') !== null || /Try again|Report/.test(document.querySelector('main').textContent)`));
     },
   },
   {
@@ -150,6 +151,10 @@ export const flows = [
     async run(p, assert) {
       await p.waitFor(`document.querySelector('main input')`);
       assert.match(await p.text('main'), /photo/);
+      await p.eval(`(() => { const i = document.querySelector('main input'); i.value = 'trip {n}'; i.dispatchEvent(new Event('input')); })()`);
+      await p.eval(`[...document.querySelectorAll('main .key')].find((k) => k.textContent === 'Rename 3').click()`);
+      await p.waitFor(`window.__calls.some(c => c[0] === 'rename_files')`);
+      assert.deepEqual((await p.calls('rename_files'))[0][1].pairs[0], [png, 'C:\\samples\\trip 01.png']);
     },
   },
   {
@@ -166,11 +171,50 @@ export const flows = [
     },
   },
 
+  {
+    name: 'hub: a recipe is made by clicking its steps',
+    path: '/hub.html',
+    scn: { hub_take: { view: 'recipes' } },
+    async run(p, assert) {
+      const press = (text) => p.eval(`[...document.querySelectorAll('main .key')].find((k) => k.textContent === ${JSON.stringify(text)}).click()`);
+      await p.waitFor(`document.querySelector('main select')`);
+      await p.eval(`document.querySelector('main input[type=text]').value = 'For the web'`);
+      await press('50%');
+      await press('WEBP');
+      await press('Save recipe');
+      await p.waitFor(`document.querySelector('main .recipe')`);
+      const saved = JSON.parse(await p.eval(`localStorage.getItem('rotae.menu')`)).recipes;
+      assert.deepEqual(saved[0].steps.map((x) => x.action.op), ['resize', 'convert']);
+      assert.match(await p.text('main .recipe'), /For the web/);
+    },
+  },
+  {
+    name: 'hub: the practice wheel opens with Shift held and accepts a drop',
+    path: '/hub.html',
+    scn: { hub_take: { view: 'welcome' } },
+    async run(p, assert) {
+      await p.waitFor(`document.querySelector('.desk-file')`);
+      await p.eval(`(() => {
+        const f = document.querySelector('.desk-file'), b = f.getBoundingClientRect();
+        window.__move = (x, y, shiftKey) => dispatchEvent(new PointerEvent('pointermove', { clientX: b.x + x, clientY: b.y + y, shiftKey, bubbles: true }));
+        f.dispatchEvent(new PointerEvent('pointerdown', { clientX: b.x + 40, clientY: b.y + 30, bubbles: true }));
+        __move(60, 60, false);
+      })()`);
+      assert.equal(await p.eval(`!!document.querySelector('.desk .wheel.open')`), false);
+      await p.eval(`__move(64, 64, true)`);
+      await p.waitFor(`document.querySelector('.desk .wheel.open')`);
+      await p.sleep(400);
+      await p.eval(`__move(64, -20, true); dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))`);
+      await p.waitFor(`/That’s it/.test(document.querySelector('.desk').textContent)`);
+      assert.equal((await p.calls('run_action')).length, 0);
+    },
+  },
+
   // --- toast -----------------------------------------------------------------------------
   {
     name: 'toast: progress, then done with the result',
     path: '/toast.html',
-    size: [380, 320],
+    size: [420, 320],
     async run(p, assert) {
       await p.emit('job', { id: 1, title: 'Convert to PNG', state: 'running', percent: 0.5, done: 1, total: 2, outputs: [] });
       await p.waitFor(`document.getElementById('title').textContent.includes('Convert')`);
@@ -184,7 +228,7 @@ export const flows = [
   {
     name: 'toast: a failure explains why and how',
     path: '/toast.html',
-    size: [380, 320],
+    size: [420, 320],
     async run(p, assert) {
       await p.emit('job', { id: 2, title: 'Shrink', state: 'error', percent: 0, done: 0, total: 1, outputs: [], error: 'this PDF is already as small as it gets' });
       await p.waitFor(`document.body.classList.contains('failed')`);
@@ -195,7 +239,7 @@ export const flows = [
   {
     name: 'toast: a job where some files failed shows what went wrong',
     path: '/toast.html',
-    size: [380, 320],
+    size: [420, 320],
     async run(p, assert) {
       // the backend reports these as "done" with an error (only history records say "partial")
       await p.emit('job', { id: 3, title: 'Rename', state: 'done', percent: 1, done: 1, total: 2, outputs: ['C:\\a 1.txt'], error: 'b.txt: access is denied' });
@@ -240,7 +284,7 @@ export const flows = [
   {
     name: 'shelf: lists kept files and clears them',
     path: '/shelf.html',
-    size: [320, 440],
+    size: [300, 460],
     scn: { shelf: files3 },
     async run(p, assert) {
       await p.waitFor(`document.querySelectorAll('#list li').length === 3`);
@@ -252,7 +296,7 @@ export const flows = [
   {
     name: 'shelf: dropped files are added once',
     path: '/shelf.html',
-    size: [320, 440],
+    size: [300, 460],
     async run(p, assert) {
       await p.emit('shelf:add', [png, png, pdf]);
       await p.sleep(150);

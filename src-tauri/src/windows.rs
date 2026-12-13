@@ -16,8 +16,11 @@ fn own_storage<'a, R: tauri::Runtime, M: Manager<R>>(b: WebviewWindowBuilder<'a,
 }
 
 /// Overlay (radial menu) size in logical pixels.
-const OVERLAY: f64 = 460.0;
-const TOAST: (f64, f64) = (380.0, 112.0);
+const OVERLAY: f64 = 560.0;
+/// How far the wheel itself (with its labels) reaches from the middle: the window may hang over the
+/// edge of the screen by what is left, so the wheel can still open close to the edge.
+const REACH: f64 = 212.0;
+const TOAST: (f64, f64) = (420.0, 124.0);
 const MARGIN: f64 = 8.0;
 
 fn floating(app: &AppHandle, label: &str, page: &str, size: (f64, f64)) -> tauri::Result<WebviewWindow> {
@@ -180,7 +183,7 @@ fn place(w: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) {
 #[derive(serde::Serialize, Clone)]
 struct Show<'a> {
     paths: &'a [PathBuf],
-    /// data: URL of what's behind the menu, for the frosted-glass background
+    /// data: URL of what's behind the menu, for the glass to bend
     backdrop: Option<String>,
     /// files that pretend to be something else (e.g. a program named like a PDF)
     warnings: Vec<String>,
@@ -191,7 +194,8 @@ struct Show<'a> {
 #[cfg(windows)]
 fn backdrop(left: i32, top: i32, size: i32) -> Option<String> {
     use base64::Engine;
-    let jpg = crate::win::capture(left, top, size, size, 4)?;
+    // every pixel, unless the screen is so dense that it would only cost time
+    let jpg = crate::win::capture(left, top, size, size, (size + 899) / 900)?;
     Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg)))
 }
 
@@ -208,8 +212,9 @@ pub fn show_overlay(app: &AppHandle, x: i32, y: i32, paths: &[PathBuf]) {
     let Some(w) = app.get_webview_window("overlay") else { return };
     let (mp, ms, scale) = monitor_at(&w, x, y).unwrap_or((PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1080), 1.0));
     let s = (OVERLAY * scale).round() as i32;
-    let left = (x - s / 2).clamp(mp.x, mp.x + ms.width as i32 - s);
-    let top = (y - s / 2).clamp(mp.y, mp.y + ms.height as i32 - s);
+    let over = ((OVERLAY / 2.0 - REACH) * scale).round() as i32;
+    let left = (x - s / 2).clamp(mp.x - over, mp.x + ms.width as i32 - s + over);
+    let top = (y - s / 2).clamp(mp.y - over, mp.y + ms.height as i32 - s + over);
     *ORIGIN.lock().unwrap_or_else(|e| e.into_inner()) = (left, top);
     SHOWN.fetch_add(1, Ordering::SeqCst);
     WHEEL.store(true, Ordering::SeqCst);
@@ -384,8 +389,8 @@ pub fn open_hub_now(app: AppHandle, paths: Vec<String>, view: String, item: Opti
     }
     own_storage(WebviewWindowBuilder::new(&app, "hub", WebviewUrl::App("hub.html".into())))
         .title("Rotae")
-        .inner_size(820.0, 600.0)
-        .min_inner_size(640.0, 460.0)
+        .inner_size(1060.0, 720.0)
+        .min_inner_size(760.0, 540.0)
         .center()
         .focused(true)
         .build()
@@ -450,6 +455,22 @@ pub fn shelf_take() -> Vec<String> {
 
 /// The shelf page is listening for "shelf:add".
 static SHELF_READY: AtomicBool = AtomicBool::new(false);
+
+/// The window's title bar takes the colour of the page under it.
+#[tauri::command]
+pub fn title_bar(window: WebviewWindow, dark: bool) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE};
+        // 0x00BBGGRR; Windows 10 has no such colours and keeps its own
+        let (bar, text) = if dark { (0x00191a1bu32, 0x00edeff0u32) } else { (0x00d5d6d6, 0x00242527) };
+        for (what, value) in [(DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32), (DWMWA_CAPTION_COLOR, bar), (DWMWA_TEXT_COLOR, text)] {
+            let _ = unsafe { DwmSetWindowAttribute(hwnd, what, &value as *const u32 as _, 4) };
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (window, dark);
+}
 
 /// A small PNG for the cursor while dragging files out of the app.
 #[tauri::command]

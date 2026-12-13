@@ -2,44 +2,83 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { SAMPLES, buildMenu, flatActions, loadContext, MORE, menuFor, noteUse, prefs, savePrefs } from './menu.js';
+import { Dial } from './dial.js';
+import { extOf, flatActions, loadContext, menuFor, noteUse } from './menu.js';
+import { pic, thumb } from './pics.js';
 import { runTarget } from './run.js';
-import { initTheme } from './theme.js';
-import { addView, h, LINUX, name, settings, settingsSections, shared, toggle, views } from './ui.js';
+import { initTheme, onLook } from './theme.js';
+import { addView, choice, errorLine, h, head, key, LINUX, name, part, row, settings, settingsSections, shared, toggle, views } from './ui.js';
 import './features.js';
 import './recipes.js';
 import './share-ui.js';
 import './welcome.js';
 import './activity.js';
 import './pentest.js';
+import './wheel-page.js';
 
-initTheme();
+initTheme({ bar: true });
 
 const $main = document.getElementById('main');
 const $nav = document.getElementById('nav');
 
 let apps = [];
-let files = []; // files the actions view works on
-Object.defineProperty(shared, 'files', { get: () => files, set: (v) => { files = v; } });
+let files = []; // files the actions page works on
+Object.defineProperty(shared, 'files', {
+  get: () => files,
+  set: (v) => {
+    files = v;
+    backdrop();
+  },
+});
+Object.defineProperty(shared, 'apps', { get: () => apps });
 const state = { view: 'actions' };
 
-function nav() {
-  $nav.querySelectorAll('button, .spacer').forEach((b) => b.remove());
-  for (const v of views) {
-    if (v.hidden) continue;
-    if (v.bottom && !$nav.querySelector('.spacer')) $nav.append(h('div', { class: 'spacer' }));
-    const badge = v.badge?.();
-    $nav.append(
-      h(
-        'button',
-        { class: v.id === state.view ? 'on' : '', 'aria-current': v.id === state.view ? 'page' : null, onclick: () => show(v.id) },
-        h('span', { class: 'g', 'aria-hidden': 'true' }, v.glyph),
-        v.label,
-        badge ? h('span', { class: 'badge' }, String(badge)) : null,
-      ),
-    );
-  }
+// --- the dial and the picture behind it ------------------------------------------------------
+
+const dial = new Dial($nav);
+onLook((look) => dial.look(look));
+
+const load = (src) =>
+  new Promise((done) => {
+    const img = new Image();
+    img.onload = () => done(img);
+    img.onerror = () => done(null);
+    img.src = src;
+  });
+
+let desktop; // the user's desktop picture, asked for once
+shared.desktop = () => (desktop ??= invoke('desktop_picture').then((src) => (src ? load(src) : null), () => null));
+
+/** The file being worked on stands behind the dial; without one, the desktop picture does. */
+let wanted = 0;
+async function backdrop() {
+  const my = ++wanted;
+  const t = files[0] ? await thumb(files[0], 1200) : null;
+  const img = (t && !t.icon && (await load(t.src))) || (await shared.desktop());
+  if (my === wanted) dial.picture(img);
 }
+
+function nav() {
+  const pages = views.filter((v) => !v.hidden);
+  $nav.querySelectorAll('.key').forEach((b) => b.remove());
+  for (const v of pages) {
+    const badge = v.badge?.();
+    const b = key(v.label, () => show(v.id), '', { 'aria-current': v.id === state.view ? 'page' : null });
+    if (badge) b.append(h('i', { class: 'badge' }, String(badge)));
+    $nav.append(b);
+  }
+  dial.to(pages.findIndex((v) => v.id === state.view));
+}
+
+// the wheel of a mouse turns the dial
+let turned = 0;
+$nav.addEventListener('wheel', (e) => {
+  if (Date.now() - turned < 160 || Math.abs(e.deltaY) < 8) return;
+  turned = Date.now();
+  const pages = views.filter((v) => !v.hidden);
+  const next = pages.findIndex((v) => v.id === state.view) + Math.sign(e.deltaY);
+  if (pages[next]) show(pages[next].id);
+});
 
 shared.show = (id) => show(id);
 shared.nav = () => nav();
@@ -48,21 +87,43 @@ shared.view = () => state.view;
 let showing = 0;
 
 export function show(id) {
+  const arriving = id !== state.view || !$main.childElementCount;
   state.view = id;
   nav();
   $main.replaceChildren();
-  // views render after awaiting things; once another view is open, a late one must not add to it
+  $main.className = `page-${id}`;
+  if (arriving) {
+    $main.scrollTop = 0;
+    $main.classList.add('arriving');
+  }
+  // pages render after awaiting things; once another page is open, a late one must not add to it
   const my = ++showing;
-  const root = { append: (...nodes) => my === showing && $main.append(...nodes) };
-  Promise.resolve(views.find((v) => v.id === id)?.render(root)).catch((e) => my === showing && alertLine(String(e)));
+  const root = { append: (...nodes) => my === showing && $main.append(...nodes.filter(Boolean)) };
+  Promise.resolve(views.find((v) => v.id === id)?.render(root)).catch((e) => my === showing && complain(e));
 }
 
-// --- Actions: every action for the files, searchable ("More…" on the wheel) ---------------
-
-function actionsFor(paths) {
-  const m = menuFor(paths, apps);
-  return { kind: m.kind, list: [{ ...m.center, name: `${m.center.label} (centre)`, glyph: '●', parent: 'center' }, ...flatActions(m.all)] };
+function complain(e) {
+  const p = errorLine();
+  p.say(e);
+  $main.prepend(p);
+  setTimeout(() => p.remove(), 6000);
 }
+
+// --- Actions: everything that can be done with the files ("More" on the wheel) ----------------
+
+/** The files being worked on: their pictures, their name, and what page this is about them. */
+shared.subject = (title) => {
+  const first = h('span', { translate: 'no' }, name(files[0]));
+  const more = files.length > 1 && h('span', {}, `and ${files.length - 1} more`);
+  return h(
+    'header',
+    { class: 'subject' },
+    h('div', { class: 'pile', 'aria-hidden': 'true' }, files.slice(0, 3).map((p) => pic(p, 320))),
+    title
+      ? h('div', {}, h('h1', {}, title), h('p', { class: 'soft', title: files.join('\n') }, first, more && ' ', more))
+      : h('div', {}, h('h1', { title: files.join('\n') }, first), h('p', { class: 'soft' }, more || h('span', { translate: 'no' }, extOf(files[0]).toUpperCase()))),
+  );
+};
 
 function match(item, q) {
   const hay = `${item.name} ${item.title || ''} ${item.keywords || ''}`.toLowerCase();
@@ -72,110 +133,166 @@ function match(item, q) {
     .every((w) => hay.includes(w));
 }
 
+/** [[heading, [actions]]]: the middle of the wheel, what comes in several kinds, then the rest. */
+function groupsFor(paths) {
+  const m = menuFor(paths, apps);
+  const groups = [['Quickest', [{ ...m.center, name: m.center.label, parent: 'center' }]]];
+  const own = [];
+  const single = [];
+  const open = [];
+  for (const it of flatActions(m.all)) {
+    const whole = m.all.find((x) => x.id === it.parent);
+    if (whole?.sub) {
+      if (groups.at(-1)[2] !== whole.id) groups.push([whole.label, [], whole.id]);
+      groups.at(-1)[1].push(it);
+    } else if (/^(recipe|cmd)-/.test(it.id)) own.push(it);
+    else if (it.app) open.push(it);
+    else single.push(it);
+  }
+  if (own.length) groups.splice(1, 0, ['Yours', own]);
+  groups.push(['One step', single], ['Open with', open]);
+  return { kind: m.kind, groups: groups.filter(([, list]) => list.length) };
+}
+
+async function run(it, kind) {
+  if (!it) return;
+  if (it.ask) {
+    asking = it;
+    return show('ask');
+  }
+  if (it.parent && it.parent !== 'center') noteUse(kind, it.parent);
+  try {
+    await runTarget(it, files);
+  } catch (e) {
+    complain(e);
+    return;
+  }
+  // editors and the phone/upload pages open in their own place: keep this window for them
+  if (!it.editor && !it.share) getCurrentWindow().hide();
+}
+
+/** Nothing here yet: a place to drop files, and the last results to go on with. */
+async function empty(root) {
+  root.append(
+    head('Drop a file.'),
+    h(
+      'div',
+      { class: 'drop', id: 'dropzone' },
+      h('p', {}, LINUX ? 'Everything Rotae can do with it shows up here.' : 'Everything Rotae can do with it shows up here. Anywhere else, drag a file and hold Shift.'),
+      key('Paste', paste, 'ink', { title: 'Files or a picture you copied (Ctrl+V)' }),
+    ),
+  );
+  const last = (await invoke('get_history').catch(() => [])).flatMap((r) => r.outputs || []);
+  const recent = [...new Set(last)].slice(0, 8);
+  if (!recent.length) return;
+  root.append(
+    h(
+      'section',
+      { class: 'recent' },
+      h('h2', {}, 'Go on with'),
+      h(
+        'div',
+        { class: 'sheet' },
+        recent.map((p) => h('button', { type: 'button', title: p, onclick: () => ((shared.files = [p]), show('actions')) }, pic(p, 320), h('span', { translate: 'no' }, name(p)))),
+      ),
+    ),
+  );
+}
+
 addView({
   id: 'actions',
   label: 'Actions',
-  glyph: '⌘',
   order: 0,
   render(root) {
-    root.append(h('h1', {}, 'Actions'));
-    if (!files.length) {
-      root.append(h('p', { class: 'sub' }, 'Drop files here, or choose "More" on the wheel to see everything you can do with them.'));
-      root.append(h('div', { class: 'drop', id: 'dropzone' }, 'Drop files here', h('p', { class: 'muted' }, 'or ', h('button', { class: 'btn', onclick: paste }, 'Paste'), ' files or an image (Ctrl+V)')));
-      return;
-    }
-    const { kind, list } = actionsFor(files);
-    root.append(h('div', { class: 'files' }, files.slice(0, 12).map((p) => h('span', { class: 'chip', title: p }, name(p))), files.length > 12 && h('span', { class: 'chip' }, `+${files.length - 12}`)));
-    const q = h('input', { type: 'search', class: 'search', placeholder: `Search ${list.length} actions…`, 'aria-label': 'Search actions', 'aria-controls': 'actions-list', autofocus: true });
-    const ul = h('div', { class: 'list', id: 'actions-list', role: 'listbox', 'aria-label': 'Actions' });
+    if (!files.length) return empty(root);
+    const { kind, groups } = groupsFor(files);
+    const count = groups.reduce((n, [, list]) => n + list.length, 0);
+    const q = h('input', { type: 'search', class: 'search', placeholder: `Search ${count} actions…`, 'aria-label': 'Search actions', 'aria-controls': 'actions-list' });
+    const list = h('div', { class: 'list', id: 'actions-list', role: 'listbox', 'aria-label': 'Actions' });
+    const none = h('p', { class: 'soft', role: 'status', hidden: true }, 'Nothing matches.');
+    let shown = []; // [{ it, e }] in reading order
     let sel = 0;
-    let shown = list;
-    const go = async (it) => {
-      if (!it) return;
-      if (it.ask) {
-        asking = it;
-        return show('ask');
-      }
-      if (it.parent && it.parent !== 'center') noteUse(kind, it.parent);
-      try {
-        await runTarget(it, files);
-      } catch (e) {
-        alertLine(String(e));
-        return;
-      }
-      // editors and the phone/upload views open in their own place: keep this window for them
-      if (!it.editor && !it.share) getCurrentWindow().hide();
-    };
-    const paint = () => {
-      shown = list.filter((it) => match(it, q.value.trim()));
-      sel = Math.min(sel, Math.max(0, shown.length - 1));
-      ul.replaceChildren(
-        ...shown.map((it, i) =>
-          h(
-            'div',
-            { class: `row${i === sel ? ' sel' : ''}`, id: `action-${i}`, role: 'option', 'aria-selected': String(i === sel), onclick: () => go(it), onmousemove: () => i !== sel && ((sel = i), paint()) },
-            h('span', { class: 'g', 'aria-hidden': 'true' }, it.glyph || '·'),
-            it.name,
-            h('span', { class: 'hint' }, it.app ? 'opens app' : it.editor ? 'editor' : ''),
-          ),
-        ),
-      );
-      if (!shown.length) ul.append(h('div', { class: 'empty', role: 'status' }, 'Nothing matches.'));
+    const select = (i, scroll = true) => {
+      sel = Math.max(0, Math.min(i, shown.length - 1));
+      shown.forEach(({ e }, j) => e.setAttribute('aria-selected', String(j === sel)));
       if (shown.length) q.setAttribute('aria-activedescendant', `action-${sel}`);
       else q.removeAttribute('aria-activedescendant');
-      ul.children[sel]?.scrollIntoView({ block: 'nearest' });
+      if (scroll) shown[sel]?.e.scrollIntoView({ block: 'nearest' });
     };
-    q.addEventListener('input', () => ((sel = 0), paint()));
+    const option = (it) => {
+      const i = shown.length;
+      const e = h('div', { class: 'key', id: `action-${i}`, role: 'option', onclick: () => run(it, kind), onmousemove: () => i !== sel && select(i, false) }, it.label);
+      shown.push({ it, e });
+      return e;
+    };
+    const paint = () => {
+      const words = q.value.trim();
+      shown = [];
+      list.replaceChildren(
+        ...groups.flatMap(([title, items]) => {
+          const fits = items.filter((it) => match(it, words));
+          return fits.length ? h('div', { class: 'group', role: 'group', 'aria-label': title }, h('b', {}, title), h('div', { class: 'keys' }, fits.map(option))) : [];
+        }),
+      );
+      none.hidden = shown.length > 0;
+      select(words ? 0 : sel, false);
+    };
+    /** Moves to the nearest action in the line above or below. */
+    const line = (dir) => {
+      const from = shown[sel]?.e.getBoundingClientRect();
+      let best = null;
+      shown.forEach(({ e }, i) => {
+        const b = e.getBoundingClientRect();
+        const dy = (b.top - from.top) * dir;
+        const far = dy * 4 + Math.abs(b.left - from.left);
+        if (dy > 8 && (!best || far < best.far)) best = { far, i };
+      });
+      if (best) select(best.i);
+    };
+    q.addEventListener('input', paint);
     q.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') sel = Math.min(sel + 1, shown.length - 1);
-      else if (e.key === 'ArrowUp') sel = Math.max(sel - 1, 0);
-      else if (e.key === 'Enter') return go(shown[sel]);
+      if (e.key === 'ArrowDown') line(1);
+      else if (e.key === 'ArrowUp') line(-1);
+      else if (e.key === 'ArrowRight' && q.selectionStart === q.value.length) select(sel + 1);
+      else if (e.key === 'ArrowLeft' && (sel > 0 || !q.value)) select(sel - 1);
+      else if (e.key === 'Enter') return run(shown[sel]?.it, kind);
       else return;
       e.preventDefault();
-      paint();
     });
-    root.append(q, ul);
+    const top = shared.subject();
+    top.append(key('Put down', () => ((shared.files = []), show('actions')), '', { title: 'Choose other files' }));
+    root.append(top, q, list, none);
     paint();
-    setTimeout(() => q.focus(), 30);
+    setTimeout(() => q.focus({ preventScroll: true }), 30);
   },
 });
 
-// --- Ask: actions that need a password or a confirmation first ------------------------------
+// --- Ask: actions that need a password or a confirmation first --------------------------------
 
 let asking = null;
 
 addView({
   id: 'ask',
   label: 'Confirm',
-  glyph: '…',
   order: 1,
   hidden: true,
   render(root) {
     const it = asking;
     if (!it) return show('actions');
-    root.append(h('h1', {}, it.name || it.label), h('div', { class: 'files' }, files.slice(0, 12).map((p) => h('span', { class: 'chip', title: p }, name(p)))));
-    if (it.danger) root.append(h('p', { class: 'tag err', style: 'display:inline-block;padding:6px 10px' }, it.danger));
-    const form = h('form', { class: 'card glass' });
+    const form = h('form', { class: 'ask' }, it.danger && h('p', { class: 'danger' }, it.danger));
     const inputs = [];
+    const field = (label, f, more) => {
+      const inp = h('input', { type: f.type || 'text', required: true, autocomplete: 'off', step: f.number ? 'any' : null, min: f.number ? '0' : null });
+      inputs.push([{ ...f, ...more }, inp]);
+      form.append(h('label', { class: 'row' }, h('div', { class: 'what' }, label), inp));
+    };
     for (const f of it.ask) {
-      const inp = h('input', { type: f.type || 'text', required: true, autocomplete: 'off', style: 'flex:1', step: f.number ? 'any' : null, min: f.number ? '0' : null });
-      inputs.push([f, inp]);
-      form.append(h('label', { class: 'field' }, h('div', { class: 'what' }, f.label), inp));
-      if (f.confirm) {
-        const again = h('input', { type: f.type || 'text', required: true, autocomplete: 'off', style: 'flex:1' });
-        inputs.push([{ ...f, again: f.key }, again]);
-        form.append(h('label', { class: 'field' }, h('div', { class: 'what' }, `${f.label} again`), again));
-      }
+      field(f.label, f);
+      if (f.confirm) field(`${f.label} again`, f, { again: f.key });
     }
-    const err = h('p', { class: 'tag err', hidden: true });
-    const submit = h('button', { type: 'submit', class: 'btn primary' }, it.danger ? 'Yes, do it' : 'Run');
-    form.append(
-      err,
-      h('div', { style: 'display:flex;gap:8px;justify-content:flex-end;padding-top:12px' },
-        h('button', { type: 'button', class: 'btn', onclick: () => show('actions') }, 'Cancel'),
-        submit,
-      ),
-    );
+    const err = errorLine();
+    const submit = h('button', { type: 'submit', class: 'key ink' }, it.danger ? 'Yes, do it' : 'Run');
+    form.append(err, h('div', { class: 'keys' }, submit, key('Cancel', () => show('actions'))));
     form.onsubmit = async (e) => {
       e.preventDefault();
       // double Enter or click must not queue the job twice
@@ -183,14 +300,10 @@ addView({
       const values = {};
       for (const [f, inp] of inputs) {
         if (f.again) {
-          if (inp.value !== values[f.again]) {
-            err.hidden = false;
-            err.textContent = 'The two entries are different.';
-            return;
-          }
+          if (inp.value !== values[f.again]) return err.say('The two entries are different.');
         } else values[f.key] = f.number ? Number(inp.value) : inp.value;
       }
-      err.hidden = true;
+      err.say('');
       submit.disabled = true;
       try {
         // a pentest tool's authorization question was answered: the backend checks this too
@@ -199,90 +312,12 @@ addView({
         asking = null;
         getCurrentWindow().hide();
       } catch (x) {
-        err.hidden = false;
-        err.textContent = String(x);
+        err.say(x);
         submit.disabled = false;
       }
     };
-    root.append(form);
-    setTimeout(() => inputs[0]?.[1].focus(), 30);
-  },
-});
-
-function alertLine(msg) {
-  const p = h('p', { class: 'tag err', role: 'alert' }, msg);
-  $main.prepend(p);
-  setTimeout(() => p.remove(), 6000);
-}
-
-// --- Menu: choose what each kind of file shows on the wheel ----------------------------------
-
-let menuTab = 'image';
-
-addView({
-  id: 'menu',
-  label: 'Wheel',
-  glyph: '◔',
-  order: 80,
-  bottom: true,
-  render(root) {
-    root.append(h('h1', {}, 'Wheel'), h('p', { class: 'sub' }, 'Pick what shows on the wheel for each kind of file. The rest stays one search away under More. Items you use often move onto the wheel by themselves.'));
-    root.append(h('div', { class: 'tabs' }, Object.keys(SAMPLES).map((k) => h('button', { class: k === menuTab ? 'on' : '', onclick: () => ((menuTab = k), show('menu')) }, k))));
-    const kind = menuTab;
-    const raw = buildMenu(SAMPLES[kind], apps);
-    const all = [...raw.items, ...(raw.extra || [])].map((it) => ({ ...it, id: it.id || it.label.toLowerCase() }));
-    const p = prefs();
-    const hidden = new Set(p.hidden?.[kind] || []);
-    const wheel = menuFor(SAMPLES[kind], apps).items.filter((i) => i !== MORE && i.id !== 'more').map((i) => i.id);
-    const card = h('div', { class: 'card glass' });
-    for (const it of all) {
-      const uses = p.usage?.[`${kind}:${it.id}`] || 0;
-      const sw = h('input', { type: 'checkbox', class: 'switch', title: 'Allowed on the wheel' });
-      sw.checked = !hidden.has(it.id);
-      sw.onchange = () => {
-        const q = prefs();
-        q.hidden ??= {};
-        const set = new Set(q.hidden[kind] || []);
-        sw.checked ? set.delete(it.id) : set.add(it.id);
-        q.hidden[kind] = [...set];
-        savePrefs(q);
-        show('menu');
-      };
-      const centre = p.center?.[kind] === it.id;
-      card.append(
-        h(
-          'div',
-          { class: 'field' },
-          h('span', { class: 'g', style: 'width:22px;text-align:center' }, it.glyph || '·'),
-          h('div', { class: 'what' }, it.label, h('small', {}, [wheel.includes(it.id) ? 'on the wheel' : 'under More', uses ? ` · used ${uses}×` : ''].join(''))),
-          h('button', {
-            class: `pin${centre ? ' on' : ''}`,
-            title: 'Make this the centre action',
-            onclick: () => {
-              const q = prefs();
-              q.center ??= {};
-              q.center[kind] = centre ? undefined : it.id;
-              savePrefs(q);
-              show('menu');
-            },
-          }, centre ? 'centre' : 'set centre'),
-          sw,
-        ),
-      );
-    }
-    root.append(card);
-    root.append(
-      h('button', {
-        class: 'btn',
-        onclick: () => {
-          const q = prefs();
-          for (const part of ['hidden', 'center']) if (q[part]) delete q[part][kind];
-          if (q.usage) for (const k of Object.keys(q.usage)) if (k.startsWith(`${kind}:`)) delete q.usage[k];
-          savePrefs(q);
-          show('menu');
-        },
-      }, 'Reset ', kind),
-    );
+    root.append(shared.subject(it.name || it.label), form);
+    setTimeout(() => (inputs[0]?.[1] || submit).focus(), 30);
   },
 });
 
@@ -291,38 +326,40 @@ addView({
 addView({
   id: 'settings',
   label: 'Settings',
-  glyph: '⚙',
   order: 90,
-  bottom: true,
   async render(root) {
     const s = await settings.load();
     const auto = await invoke('get_autostart');
-    root.append(h('h1', {}, 'Settings'), h('p', { class: 'sub' }, 'Everything runs on this computer. Features that need the internet stay off until you turn them on.'));
-    const general = h('div', { class: 'card glass' });
-    general.append(
-      ...[
+    const save = (patch) => settings.set(patch).catch(complain);
+    root.append(
+      head('Settings'),
+      part(
+        'The wheel',
+        'Everything runs on this computer. What needs the internet stays off until you turn it on.',
         LINUX
           ? toggle('Drag menu', 'Drag a file to the glowing strip at the screen edge (on X11 also: hold Shift while dragging).', s.enabled, (v) => settings.set({ enabled: v }))
           : toggle('Shift + drag menu', 'Start dragging a file, then hold Shift.', s.enabled, (v) => settings.set({ enabled: v })),
         // Linux can't tell which program a drag comes from
         !LINUX && toggle('Only from File Explorer and desktop', null, s.explorer_only, (v) => settings.set({ explorer_only: v })),
+        LINUX &&
+          row(
+            'Drop strip',
+            'Where the glowing strip waits for files dragged to the screen edge.',
+            choice([['right', 'Right'], ['left', 'Left'], ['top', 'Top'], ['off', 'Off']], s.zone_edge || 'right', (v) => save({ zone_edge: v }), 'Drop strip'),
+          ),
         // Quick look listens for Ctrl+Space in Explorer, which only exists on Windows
         !LINUX && toggle('Quick look', 'Ctrl+Space in File Explorer previews the selected file.', s.peek, (v) => settings.set({ peek: v })),
         toggle(LINUX ? 'Start at login' : 'Start with Windows', null, auto, (v) => invoke('set_autostart', { on: v })),
-      ].filter(Boolean),
+      ),
+      part(
+        'Look',
+        null,
+        row('Appearance', null, choice([['system', 'Automatic'], ['light', document.documentElement.lang === 'vi' ? 'Sáng' : 'Light'], ['dark', 'Dark']], s.theme || 'system', (v) => save({ theme: v }), 'Appearance')),
+        row('Language', null, choice([['en', 'English'], ['vi', 'Tiếng Việt']], document.documentElement.lang, (v) => settings.set({ lang: v }).then(() => location.reload(), complain), 'Language')),
+        toggle('Reduce transparency', 'A plain wheel instead of glass: easier to read and lighter on slow graphics.', !!s.reduce_transparency, (v) => settings.set({ reduce_transparency: v })),
+      ),
     );
-    if (LINUX) {
-      const edges = [['right', 'Right edge'], ['left', 'Left edge'], ['top', 'Top edge'], ['off', 'Off']];
-      const edge = h('select', { onchange: (e) => settings.set({ zone_edge: e.target.value }).catch((x) => alertLine(String(x))) }, edges.map(([v, l]) => h('option', { value: v, selected: (s.zone_edge || 'right') === v }, l)));
-      general.append(h('div', { class: 'field' }, h('div', { class: 'what' }, 'Drop strip', h('small', {}, 'Where the glowing strip waits for files dragged to the screen edge.')), edge));
-    }
-    general.append(toggle('Reduce transparency', 'Solid panels instead of glass: easier to read and lighter on slow graphics.', !!s.reduce_transparency, (v) => settings.set({ reduce_transparency: v })));
-    const theme = h('select', { onchange: (e) => settings.set({ theme: e.target.value }).catch((x) => alertLine(String(x))) }, ['system', 'light', 'dark'].map((t) => h('option', { value: t, selected: s.theme === t }, t)));
-    general.append(h('div', { class: 'field' }, h('div', { class: 'what' }, 'Appearance'), theme));
-    const lang = h('select', { onchange: (e) => settings.set({ lang: e.target.value }).then(() => location.reload(), (x) => alertLine(String(x))) }, [['system', 'system'], ['en', 'English'], ['vi', 'Tiếng Việt']].map(([v, l]) => h('option', { value: v, selected: (s.lang || 'system') === v, translate: 'no' }, l)));
-    general.append(h('div', { class: 'field' }, h('div', { class: 'what' }, 'Language'), lang));
-    root.append(general);
-    // one section failing (a check that errors) must not hide the ones after it
+    // one part failing (a check that errors) must not hide the ones after it
     for (const extra of settingsSections) {
       try {
         root.append(await extra(s));
@@ -337,9 +374,9 @@ addView({
 
 function open(req) {
   if (!req) return;
-  // reopened from the tray or a toast without files: don't show the last run's chips
-  if (req.paths?.length) files = req.paths;
-  else if (!req.item) files = [];
+  // reopened from the tray or a toast without files: don't show the last run's files
+  if (req.paths?.length) shared.files = req.paths;
+  else if (!req.item) shared.files = [];
   if (req.item) asking = req.item;
   show(req.view === 'more' ? 'actions' : req.view || state.view);
 }
@@ -348,21 +385,20 @@ listen('hub:open', ({ payload }) => open(payload));
 
 // files dropped onto the window
 getCurrentWebview().onDragDropEvent((e) => {
-  const z = document.getElementById('dropzone');
-  if (e.payload.type === 'over') z?.classList.add('over');
-  else if (e.payload.type === 'leave') z?.classList.remove('over');
-  else if (e.payload.type === 'drop' && e.payload.paths.length) {
-    files = e.payload.paths;
-    show('actions');
+  const { type, paths } = e.payload;
+  document.body.classList.toggle('over', type === 'over' || type === 'enter');
+  if (type === 'drop' && paths.length) {
+    shared.files = paths;
+    show(state.view === 'rename' ? 'rename' : 'actions');
   }
 });
 
 async function paste() {
   try {
-    files = await invoke('clipboard_files');
+    shared.files = await invoke('clipboard_files');
     show('actions');
   } catch (e) {
-    alertLine(String(e));
+    complain(e);
   }
 }
 
@@ -377,6 +413,6 @@ addEventListener('keydown', (e) => {
   const loading = loadContext(invoke);
   open((await invoke('hub_take')) || { view: 'actions' });
   apps = (await loading).apps;
-  if (['actions', 'menu'].includes(state.view) && !$main.querySelector('input')?.value) show(state.view);
+  const lists = state.view === 'menu' || (state.view === 'actions' && files.length);
+  if (lists && !$main.querySelector('input')?.value) show(state.view);
 })();
-

@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { extOf } from './menu.js';
+import { pic } from './pics.js';
 import { initTheme } from './theme.js';
 
 initTheme();
@@ -46,8 +46,8 @@ function render() {
       const li = document.createElement('li');
       li.title = p;
       li.classList.toggle('sel', sel.has(p));
-      li.innerHTML = '<span class="k"></span><span class="n"></span><button class="icon x" title="Remove" aria-label="Remove">✕</button>';
-      li.querySelector('.k').textContent = extOf(p) || 'dir';
+      li.innerHTML = '<span class="n" translate="no"></span><button type="button" class="x" title="Remove" aria-label="Remove"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m2 2 8 8m0-8-8 8"/></svg></button>';
+      li.prepend(pic(p, 240));
       li.querySelector('.n').textContent = name(p);
       li.querySelector('.x').onclick = (e) => {
         e.stopPropagation();

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-accent="gold">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" href="data:," />
@@ -8,22 +8,18 @@
     <script type="module" src="./editor.js"></script>
   </head>
   <body>
-    <header id="top">
-      <span class="wordmark"><b>⇄</b> Rotae</span>
-      <span id="tool" class="tag">[EDIT]</span>
-      <span id="file"></span>
-      <span class="hints label"><span class="kbd">↵</span> save <span class="kbd">Esc</span> close</span>
-    </header>
     <main>
       <section id="stage"></section>
-      <aside id="panel">
-        <div id="controls"></div>
-        <footer>
-          <p id="error" role="alert" hidden></p>
-          <button id="cancel" class="btn btn-ghost">Cancel</button>
-          <button id="save" class="btn btn-accent">Save ↵</button>
-        </footer>
-      </aside>
+      <p id="file" translate="no"></p>
     </main>
+    <aside id="panel">
+      <h1 id="tool">Edit</h1>
+      <div id="controls"></div>
+      <footer>
+        <p id="error" role="alert" hidden></p>
+        <button id="save" type="button" class="key ink" title="Enter">Save</button>
+        <button id="cancel" type="button" class="key" title="Esc">Cancel</button>
+      </footer>
+    </aside>
   </body>
 </html>

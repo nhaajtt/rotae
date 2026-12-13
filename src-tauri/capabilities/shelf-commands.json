@@ -9,6 +9,7 @@
     "allow-drag-icon",
     "allow-get-settings",
     "allow-open-hub",
-    "allow-shelf-take"
+    "allow-shelf-take",
+    "allow-thumb"
   ]
 }

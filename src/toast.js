@@ -5,7 +5,10 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
 import { fixFor, runFix } from './fixes.js';
 import { t } from './i18n.js';
+import icon from './icon.png';
+import { pic } from './pics.js';
 import { initTheme } from './theme.js';
+import { doneTitle } from './words.js';
 
 initTheme();
 
@@ -21,24 +24,38 @@ const TAGS = { running: 'Working', done: 'Done', error: 'Failed' };
 function render(u) {
   shown = u.id;
   $('state').textContent = TAGS[u.state];
-  $('state').className = `tag ${u.state}`;
+  document.body.classList.toggle('done', u.state === 'done' && !u.error);
   $('title').textContent = u.error && u.state !== 'running' ? u.title : u.state === 'done' ? doneTitle(u.title) : `${u.title}…`;
-  $('fill').style.transform = `scaleX(${u.percent.toFixed(3)})`;
+  $('ring').style.setProperty('--done', u.state === 'done' ? 1 : u.percent.toFixed(3));
+  picture(u.state === 'done' ? u.outputs[0] : '');
   $('count').textContent = `${u.done} of ${u.total} saved`;
   queueNote(u);
   $('show').hidden = !u.outputs.length;
-  $('drag').hidden = !u.outputs.length || u.state !== 'done';
+  $('drag').classList.toggle('held-out', u.outputs.length > 0 && u.state === 'done');
   $('undo').hidden = !u.outputs.length || u.state !== 'done';
   $('undo').disabled = false;
   $('undo').textContent = 'Undo';
   // results without files (hash copied, signature status…) are shown as a note
-  const msg = u.error || u.note || '';
+  const made = u.state === 'done' && u.outputs.length > 0;
+  if (made && u.note && !u.error) $('count').textContent = u.note;
+  const msg = u.error || (made ? '' : u.note) || '';
   $('error').hidden = !msg;
-  $('error').classList.toggle('note', !u.error);
   $('error').textContent = msg;
   $('error').title = msg;
   if (u.note && !u.outputs.length && u.state === 'done') $('count').textContent = 'done';
   showFailure(u);
+}
+
+// what stands inside the ring: the new file, the program itself (null), or nothing yet ('')
+let inside;
+function picture(path) {
+  if (path === inside) return;
+  inside = path;
+  if (path) return $('drag').replaceChildren(pic(path, 160));
+  const img = Object.assign(new Image(), { src: icon, alt: '' });
+  const box = Object.assign(document.createElement('span'), { className: 'pic icon' });
+  box.append(img);
+  $('drag').replaceChildren(box);
 }
 
 // what waits behind the card on screen: a count while working, the next job's name under a failure
@@ -50,7 +67,7 @@ function queueNote(u) {
 }
 
 // the window only talks to the backend when the measured height really changes
-let sentH = 112;
+let sentH = 124;
 function setHeight(px) {
   if (px === sentH) return;
   sentH = px;
@@ -60,9 +77,9 @@ function setHeight(px) {
 function fitHeight() {
   const c = $('card');
   c.style.height = 'auto';
-  const px = Math.ceil(c.offsetHeight) + 18;
+  const px = Math.ceil(c.offsetHeight) + 20;
   c.style.height = '';
-  setHeight(document.body.classList.contains('failed') ? px : 112);
+  setHeight(document.body.classList.contains('failed') ? px : 124);
 }
 
 // --- failures: stay on screen with what happened and how to fix it
@@ -93,7 +110,7 @@ function dismissFailure() {
   shown = null;
   const next = pickNext();
   if (next) render(next);
-  else setHeight(112);
+  else setHeight(124);
 }
 
 function pickNext() {
@@ -111,7 +128,7 @@ $('fixbtn').addEventListener('click', async () => {
   try {
     await runFix(fixing.action, invoke, u ? `${u.title}: ${u.error}` : null);
     if (fixing.action.kind === 'addon') {
-      btn.textContent = 'Installed ✓';
+      btn.textContent = 'Installed';
       $('retry').hidden = false;
     } else btn.disabled = false;
   } catch (e) {
@@ -136,23 +153,6 @@ $('retry').addEventListener('click', async () => {
 });
 
 $('details').addEventListener('click', () => invoke('open_hub', { paths: [], view: 'activity', item: null }));
-
-// "Converting to JPG" → "Converted to JPG", "Merging" → "Merged"
-const DONE = {
-  Convert: 'Converted', Compress: 'Compressed', Resiz: 'Resized', Rotat: 'Rotated', Remov: 'Removed',
-  Merg: 'Merged', Splitt: 'Split', Extract: 'Extracted', Cropp: 'Cropped', Add: 'Added', Redact: 'Redacted',
-  Trimm: 'Trimmed', Check: 'Checked', Verify: 'Verified', Encrypt: 'Encrypted', Decrypt: 'Decrypted',
-  Look: 'Looked', Find: 'Found', Shredd: 'Shredded', Encod: 'Encoded', Decod: 'Decoded', Compar: 'Compared', Read: 'Read', Mak: 'Made', Trac: 'Traced', Fitt: 'Fitted', Chang: 'Changed',
-  Flipp: 'Flipped', Transcrib: 'Transcribed', Normaliz: 'Normalized', Copy: 'Copied', Writ: 'Written', Unpack: 'Unpacked',
-  Runn: 'Ran', Open: 'Opened', Blurr: 'Blurred', Upscal: 'Upscaled', Translat: 'Translated', Summariz: 'Summarized', Sign: 'Signed', Sav: 'Saved', Protect: 'Protected', Unlock: 'Unlocked', Number: 'Numbered', Gett: 'Got',
-};
-const doneWord = (w) => DONE[w] || `${w}ed`;
-// in Vietnamese "Đang nén" (working) becomes "Đã nén" (done)
-function doneTitle(title) {
-  const vi = t(title);
-  if (vi !== title && vi.startsWith('Đang ')) return `Đã ${vi.slice(5)}`;
-  return title.replace(/^(\w+)ing\b/, (_, w) => doneWord(w));
-}
 
 function scheduleHide(ms) {
   clearTimeout(hideTimer);
@@ -213,7 +213,7 @@ $('undo').addEventListener('click', async () => {
     $('undo').textContent = 'Undone';
     $('undo').disabled = true;
     $('show').hidden = true;
-    $('drag').hidden = true;
+    $('drag').classList.remove('held-out');
     u.outputs = [];
   } catch (e) {
     $('error').hidden = false;
@@ -252,8 +252,10 @@ async function checkForUpdate() {
 function offer(update) {
   pending = update;
   document.body.classList.add('update');
+  document.body.classList.remove('done', 'failed');
   $('state').textContent = 'Update';
-  $('state').className = 'tag';
+  $('ring').style.setProperty('--done', 1);
+  picture(null);
   $('title').textContent = `Rotae ${update.version} is ready to install`;
   clearTimeout(hideTimer);
   invoke('toast_show');

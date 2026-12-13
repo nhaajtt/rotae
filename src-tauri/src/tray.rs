@@ -1,4 +1,4 @@
-use crate::settings::{self, ACCENTS, THEMES};
+use crate::settings::{self, THEMES};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
@@ -29,10 +29,6 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     )?;
     let startup = CheckMenuItem::with_id(app, "autostart", if cfg!(windows) { "Start with Windows" } else { "Start at login" }, true, autostart, None::<&str>)?;
 
-    let accent = Submenu::with_id(app, "accent", "Accent", true)?;
-    for a in ACCENTS {
-        accent.append(&CheckMenuItem::with_id(app, format!("accent:{a}"), cap(a), true, s.accent == a, None::<&str>)?)?;
-    }
     let theme = Submenu::with_id(app, "theme", "Theme", true)?;
     for t in THEMES {
         theme.append(&CheckMenuItem::with_id(app, format!("theme:{t}"), cap(t), true, s.theme == t, None::<&str>)?)?;
@@ -45,7 +41,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     if cfg!(windows) {
         items.push(&explorer);
     }
-    items.extend([&startup as &dyn tauri::menu::IsMenuItem<Wry>, &s2, &accent, &theme, &s3, &quit]);
+    items.extend([&startup as &dyn tauri::menu::IsMenuItem<Wry>, &s2, &theme, &s3, &quit]);
     Menu::with_items(app, &items)
 }
 
@@ -87,9 +83,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                     let _ = crate::platform::set_autostart(app, !crate::platform::autostart_enabled(app));
                 }
                 _ => {
-                    if let Some(a) = id.strip_prefix("accent:") {
-                        settings::update(app, |s| s.accent = a.into());
-                    } else if let Some(t) = id.strip_prefix("theme:") {
+                    if let Some(t) = id.strip_prefix("theme:") {
                         settings::update(app, |s| s.theme = t.into());
                     }
                 }

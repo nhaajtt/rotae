@@ -1,63 +1,118 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { addView, h, LINUX, settings, toggle } from './ui.js';
+import { cover, makeDesk } from './desk.js';
+import { defaultOf, menuFor, SAMPLES } from './menu.js';
+import { onLook } from './theme.js';
+import { addView, choice, h, head, key, LINUX, part, row, settings, toggle } from './ui.js';
+import { Wheel } from './wheel.js';
 
-// First launch (and tray › How to use): Rotae has no window of its own, so this shows
-// where it lives and how to use it, with the few choices worth making up front.
+// First launch (and tray › How to use): Rotae has no window of its own, so this hands the user a
+// file to drag and lets them open the wheel around it, on a piece of their own desktop.
 
-const STEPS = LINUX
-  ? [
-      ['1', 'Start dragging a file', 'From your file manager or the desktop.'],
-      ['2', 'Touch the glowing strip', 'It waits at the right edge of the screen and opens into the wheel. On X11 you can also just hold Shift while dragging.'],
-      ['3', 'Drop it on an action', 'The result is saved next to the original, which is never changed.'],
-    ]
-  : [
-      ['1', 'Start dragging a file', 'In File Explorer or on the desktop.'],
-      ['2', 'Then hold Shift', 'The wheel opens around the file. Keys 1–8 pick a wedge, Esc cancels.'],
-      ['3', 'Drop it on an action', 'The result is saved next to the original, which is never changed.'],
-    ];
+let wheel = null;
+onLook(({ plain }) => wheel?.plain(plain));
+
+const START = LINUX ? 'Drag this picture.' : 'Drag this picture, then hold Shift.';
+
+function practice() {
+  const says = h('p', { class: 'says', role: 'status' }, START);
+  const face = h('canvas', {});
+  const file = h('button', { type: 'button', class: 'desk-file home', 'aria-label': 'Practice file' }, face, h('span', { translate: 'no' }, 'Photo.heic'));
+  const host = h('div', {});
+  const desk = makeDesk((img) => {
+    cover(face, img, 92, 64, 2);
+    home();
+  });
+  desk.el.append(host, file, says);
+  wheel = new Wheel(host, { radius: 138, core: 0.36 });
+  const mine = wheel;
+  const menu = menuFor(SAMPLES.image);
+  const word = h('span', {}, '');
+  mine.set(menu.items);
+  mine.middle.append(h('b', { translate: 'no' }, 'Photo.heic'), word);
+  const target = () => {
+    const { hot } = mine;
+    if (!hot) return null;
+    if (hot.ring === 0) return menu.center;
+    return hot.ring === 2 ? menu.items[hot.i].sub[hot.j] : defaultOf(menu.items[hot.i]) || menu.items[hot.i];
+  };
+  mine.onpick = () => (word.textContent = (target() || menu.center).label);
+  const home = () => (file.style.transform = `translate(${desk.el.clientWidth / 2 - 56}px, ${desk.el.clientHeight / 2 - 60}px)`);
+
+  let held = null; // where the pointer took the file
+  let shift = false;
+  let at = [0, 0];
+  let corner = [0, 0]; // of the wheel
+  const openWheel = () => {
+    if (mine.shown || !held) return;
+    const [w, tall] = [desk.el.clientWidth, desk.el.clientHeight];
+    // the whole wheel stays on the desktop
+    const keep = (v, side) => Math.max(Math.min(176, side / 2), Math.min(v, side - Math.min(176, side / 2)));
+    corner = [keep(at[0], w) - 280, keep(at[1], tall) - 280];
+    Object.assign(host.style, { left: `${corner[0]}px`, top: `${corner[1]}px` });
+    mine.reset();
+    mine.set(menu.items);
+    mine.fit();
+    mine.behind(desk.behind(corner[0], corner[1], 560, 560));
+    mine.show();
+    mine.pick({ ring: 0 });
+    says.textContent = 'Let go on what you want.';
+  };
+  const move = (e) => {
+    const b = desk.el.getBoundingClientRect();
+    at = [e.clientX - b.left, e.clientY - b.top];
+    file.style.transform = `translate(${at[0] - held[0]}px, ${at[1] - held[1]}px)`;
+    if (e.shiftKey || shift || LINUX) openWheel();
+    else says.textContent = 'Now hold Shift.';
+    if (mine.shown) mine.hover(at[0] - corner[0], at[1] - corner[1]);
+  };
+  const up = () => {
+    removeEventListener('pointermove', move);
+    held = null;
+    file.classList.remove('held');
+    file.classList.add('home');
+    home();
+    if (!mine.shown) return (says.textContent = START);
+    const t = target();
+    mine.show(false);
+    says.textContent = t ? 'That’s it. With a real file, the result is saved next to it.' : START;
+  };
+  file.onpointerdown = (e) => {
+    const b = file.getBoundingClientRect();
+    held = [e.clientX - b.left, e.clientY - b.top];
+    file.classList.remove('home');
+    file.classList.add('held');
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up, { once: true });
+    addEventListener('pointercancel', up, { once: true });
+    e.preventDefault();
+  };
+  const keyed = (e) => {
+    if (!desk.el.isConnected) return (removeEventListener('keydown', keyed), removeEventListener('keyup', keyed));
+    if (e.key !== 'Shift') return;
+    shift = e.type === 'keydown';
+    if (shift && held) openWheel();
+  };
+  addEventListener('keydown', keyed);
+  addEventListener('keyup', keyed);
+  return desk.el;
+}
 
 addView({
   id: 'welcome',
   label: 'Welcome',
-  glyph: '✦',
   order: 0,
   hidden: true,
   async render(root) {
     const s = await settings.load();
     const auto = await invoke('get_autostart');
-    root.append(
-      h('div', { class: 'welcome' },
-        h('div', { class: 'demo', 'aria-hidden': 'true' },
-          h('div', { class: 'demo-file' }, h('i'), h('span', {}, 'Photo.heic')),
-          h('div', { class: 'demo-wheel' }, ...Array.from({ length: 8 }, (_, i) => h('b', { style: `--i:${i}` })), h('em', {}, 'PNG')),
-          h('div', { class: 'demo-key' }, 'Shift'),
-          h('div', { class: 'demo-cursor' }),
-        ),
-        h('h1', {}, 'Rotae is ready'),
-        h('p', { class: 'sub' }, 'It runs quietly in the system tray (the purple Ro tile by the clock). There is no window to keep open.'),
-      ),
-    );
-    root.append(h('div', { class: 'steps3' }, STEPS.map(([n, t, d]) => h('div', { class: 'card glass' }, h('span', { class: 'n' }, n), h('b', {}, t), h('p', { class: 'muted' }, d)))));
-
-    const setup = h('div', { class: 'card glass' });
-    const lang = h(
-      'select',
-      { onchange: (e) => settings.set({ lang: e.target.value }).then(() => location.reload(), (x) => invoke('ui_log', { msg: `setting failed: ${x}` })) },
-      [['system', 'system'], ['en', 'English'], ['vi', 'Tiếng Việt']].map(([v, l]) => h('option', { value: v, selected: (s.lang || 'system') === v, translate: 'no' }, l)),
-    );
-    setup.append(
-      h('div', { class: 'field' }, h('div', { class: 'what' }, 'Language'), lang),
-      toggle(LINUX ? 'Start at login' : 'Start with Windows', 'So the wheel is always there when you drag.', auto, (v) => invoke('set_autostart', { on: v })),
-    );
     // video and audio need FFmpeg; offer it here so the first video drop just works
-    const tools = await invoke('tools_status').catch(() => []);
-    const ff = tools.find((t) => t.id === 'ffmpeg');
+    const ff = (await invoke('tools_status').catch(() => [])).find((t) => t.id === 'ffmpeg');
+    let media = null;
     if (ff && !ff.installed && ff.hint) {
-      setup.append(h('div', { class: 'field' }, h('div', { class: 'what' }, 'Video and audio', h('small', {}, 'Needs FFmpeg from your distribution:'), h('small', { class: 'mono', style: 'user-select:text' }, ff.hint))));
+      media = row('Video and audio', 'Needs FFmpeg from your distribution:', h('span', { class: 'code', translate: 'no' }, ff.hint));
     } else if (ff && !ff.installed) {
-      const btn = h('button', { class: 'btn' }, 'Download');
-      btn.onclick = async () => {
+      const btn = key('Download', async () => {
         btn.disabled = true;
         btn.textContent = 'Downloading…';
         try {
@@ -68,15 +123,21 @@ addView({
           btn.textContent = 'Retry';
           btn.title = String(e);
         }
-      };
-      setup.append(h('div', { class: 'field' }, h('div', { class: 'what' }, 'Video and audio', h('small', {}, 'Needs the free FFmpeg add-on (≈90 MB, official Windows build). You can also do this later in Settings.')), btn));
+      });
+      media = row('Video and audio', 'Needs the free FFmpeg add-on (≈90 MB, official Windows build). You can also do this later in Settings.', btn);
     }
-    root.append(setup);
     root.append(
-      h('div', { style: 'display:flex;gap:10px;justify-content:flex-end;padding-top:6px' },
-        h('button', { class: 'btn', onclick: () => invoke('open_hub', { paths: [], view: 'actions', item: null }) }, 'Open Rotae'),
-        h('button', { class: 'btn primary', onclick: () => getCurrentWindow().hide() }, 'Got it, let me try'),
+      head('Try it here.', key('Done', () => getCurrentWindow().hide(), 'ink')),
+      h('p', { class: 'lead' }, LINUX ? 'For real files: drag one to the glowing strip at the edge of the screen. On X11 you can also hold Shift while dragging.' : 'It works the same with any file in File Explorer or on the desktop. Keys 1 to 8 pick too, Esc cancels.'),
+      practice(),
+      part(
+        'To start with',
+        'Rotae waits by the clock, under the purple Ro tile. There is no window to keep open.',
+        row('Language', null, choice([['en', 'English'], ['vi', 'Tiếng Việt']], document.documentElement.lang, (v) => settings.set({ lang: v }).then(() => location.reload(), (x) => invoke('ui_log', { msg: `setting failed: ${x}` })), 'Language')),
+        toggle(LINUX ? 'Start at login' : 'Start with Windows', 'So the wheel is always there when you drag.', auto, (v) => invoke('set_autostart', { on: v })),
+        media,
       ),
     );
+    settings.value = s;
   },
 });

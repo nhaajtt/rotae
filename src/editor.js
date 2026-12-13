@@ -2,7 +2,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { initTheme } from './theme.js';
 
-initTheme();
+initTheme({ bar: true });
 
 const q = new URLSearchParams(location.search);
 const path = q.get('path') || '';
@@ -13,7 +13,7 @@ const controls = $('controls');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 $('file').textContent = path.split(/[\\/]/).pop();
-$('tool').textContent = `${{ crop: 'Crop', addbg: 'Add BG', redact: 'Redact', trim: 'Trim', pages: 'Pages', sign: 'Sign' }[toolName] || toolName}`;
+$('tool').textContent = `${{ crop: 'Crop', addbg: 'Background', redact: 'Redact', trim: 'Trim', pages: 'Pages', sign: 'Sign' }[toolName] || toolName}`;
 
 function h(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -64,14 +64,22 @@ function track(el, e, move, done) {
   for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) on(n, end);
 }
 
-const group = (label, ...kids) => h('div', { class: 'group' }, h('span', { class: 'label' }, label), ...kids);
+const group = (label, ...kids) => h('div', { class: 'group' }, h('b', {}, label), ...kids);
+
+const ICONS = { left: 'M7.5 2 3.5 6l4 4', right: 'm4.5 2 4 4-4 4', turn: 'M10 6a4 4 0 1 1-1.2-2.85M10 1v2.6H7.4', remove: 'm2 2 8 8m0-8-8 8' };
+/** A small round control with a drawn sign. */
+function small(title, icon, onclick) {
+  const b = h('button', { class: 'key', type: 'button', title, 'aria-label': title, onclick });
+  b.innerHTML = `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[icon]}"/></svg>`;
+  return b;
+}
 
 /** Row of toggle buttons; returns a function that marks the chosen one. */
 function choices(items, current, onPick) {
   const row = h('div', { class: 'row' });
-  const mark = (v) => row.querySelectorAll('.btn').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === String(v)));
+  const mark = (v) => row.querySelectorAll('.key').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === String(v)));
   for (const [label, v] of items) {
-    row.append(h('button', { class: 'btn', 'data-v': String(v), onclick: () => (mark(v), onPick(v)) }, label));
+    row.append(h('button', { class: 'key', type: 'button', 'data-v': String(v), onclick: () => (mark(v), onPick(v)) }, label));
   }
   mark(current);
   return row;
@@ -179,7 +187,7 @@ function crop() {
   controls.append(
     group('Aspect', choices(ratios, 0, applyRatio)),
     group('Size', size),
-    group('Selection', h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => ((r = { x: 0, y: 0, w: 1, h: 1 }), applyRatio(ratio)) }, 'Select all'))),
+    group('Selection', h('div', { class: 'row' }, h('button', { class: 'key', type: 'button', onclick: () => ((r = { x: 0, y: 0, w: 1, h: 1 }), applyRatio(ratio)) }, 'Select all'))),
   );
   draw();
   return () => {
@@ -270,14 +278,14 @@ function redact() {
   const undo = () => (boxes.pop()?.el.remove(), refresh());
   addEventListener('keydown', (e) => (e.ctrlKey || e.metaKey) && e.key === 'z' && undo());
   controls.append(
-    group('Areas', count, h('p', { class: 'label' }, 'Drag over what to black out.')),
+    group('Areas', count, h('p', {}, 'Drag over what to black out.')),
     group(
       'Edit',
       h(
         'div',
         { class: 'row' },
-        h('button', { class: 'btn', onclick: undo }, 'Undo'),
-        h('button', { class: 'btn', onclick: () => (boxes.splice(0).forEach((x) => x.el.remove()), refresh()) }, 'Clear'),
+        h('button', { class: 'key', type: 'button', onclick: undo }, 'Undo'),
+        h('button', { class: 'key', type: 'button', onclick: () => (boxes.splice(0).forEach((x) => x.el.remove()), refresh()) }, 'Clear'),
       ),
     ),
   );
@@ -397,9 +405,9 @@ function trim() {
   });
 
   controls.append(
-    group('Start', startIn, h('button', { class: 'btn', onclick: () => set(media.currentTime, b) }, 'Set to playhead ', h('span', { class: 'kbd' }, 'I'))),
-    group('End', endIn, h('button', { class: 'btn', onclick: () => set(a, media.currentTime) }, 'Set to playhead ', h('span', { class: 'kbd' }, 'O'))),
-    group('Length', length, h('div', { class: 'row' }, h('button', { class: 'btn', onclick: preview }, 'Preview ▶'))),
+    group('Start', startIn, h('button', { class: 'key', type: 'button', onclick: () => set(media.currentTime, b) }, 'Set to playhead ', '(I)')),
+    group('End', endIn, h('button', { class: 'key', type: 'button', onclick: () => set(a, media.currentTime) }, 'Set to playhead ', '(O)')),
+    group('Length', length, h('div', { class: 'row' }, h('button', { class: 'key', type: 'button', onclick: preview }, 'Play the cut'))),
   );
   return () => {
     if (!d) throw new Error('The file is still loading.');
@@ -410,7 +418,7 @@ function trim() {
 
 /* ----------------------------------------------------------------- pdf pages */
 async function thumbs(width, only) {
-  const note = h('p', { class: 'label' }, 'Loading pages…');
+  const note = h('p', { class: 'soft' }, 'Loading pages…');
   stage.append(note);
   try {
     return await invoke('pdf_thumbs', { path, width, only });
@@ -437,12 +445,12 @@ function pages() {
           h('img', { src: p.src, alt: '', style: `transform: rotate(${p.rot}deg)` }),
           h(
             'figcaption',
-            {},
-            h('span', { class: 'label' }, `${p.i + 1}`),
-            h('button', { class: 'icon', title: 'Move left', 'aria-label': 'Move left', onclick: () => k > 0 && ([items[k - 1], items[k]] = [items[k], items[k - 1]], draw()) }, '‹'),
-            h('button', { class: 'icon', title: 'Move right', 'aria-label': 'Move right', onclick: () => k < items.length - 1 && ([items[k + 1], items[k]] = [items[k], items[k + 1]], draw()) }, '›'),
-            h('button', { class: 'icon', title: 'Rotate', 'aria-label': 'Rotate', onclick: () => ((p.rot = (p.rot + 90) % 360), draw()) }, '↻'),
-            h('button', { class: 'icon', title: 'Remove', 'aria-label': 'Remove', onclick: () => (items.splice(k, 1), draw()) }, '✕'),
+            { class: 'row' },
+            h('b', {}, `${p.i + 1}`),
+            small('Move left', 'left', () => k > 0 && ([items[k - 1], items[k]] = [items[k], items[k - 1]], draw())),
+            small('Move right', 'right', () => k < items.length - 1 && ([items[k + 1], items[k]] = [items[k], items[k + 1]], draw())),
+            small('Rotate', 'turn', () => ((p.rot = (p.rot + 90) % 360), draw())),
+            small('Remove', 'remove', () => (items.splice(k, 1), draw())),
           ),
         ),
       ),
@@ -454,8 +462,8 @@ function pages() {
     draw();
   });
   controls.append(
-    group('Pages', count, h('p', { class: 'label' }, 'Move, turn or remove pages. A new PDF is saved; the original stays as it is.')),
-    group('Order', h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => (items.reverse(), draw()) }, 'Reverse'))),
+    group('Pages', count, h('p', {}, 'Move, turn or remove pages. A new PDF is saved; the original stays as it is.')),
+    group('Order', h('div', { class: 'row' }, h('button', { class: 'key', type: 'button', onclick: () => (items.reverse(), draw()) }, 'Reverse'))),
   );
   return () => {
     if (!items.length) throw new Error('Keep at least one page.');
@@ -535,8 +543,8 @@ function sign() {
     else if (!blocked) block('This PDF has no pages.');
   });
   controls.append(
-    group('Signature', pad, typed, h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => ((typed.value = ''), clear()) }, 'Clear'))),
-    group('Place', pageSel, h('p', { class: 'label' }, 'Drag a box on the page where the signature goes.')),
+    group('Signature', pad, typed, h('div', { class: 'row' }, h('button', { class: 'key', type: 'button', onclick: () => ((typed.value = ''), clear()) }, 'Clear'))),
+    group('Place', pageSel, h('p', {}, 'Drag a box on the page where the signature goes.')),
   );
 
   /** The ink only, cropped to its bounds, as a transparent PNG. */

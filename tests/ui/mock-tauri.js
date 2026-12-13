@@ -9,7 +9,7 @@ const listeners = (window.__listeners ??= {});
 const SAMPLES = SCN.samples || '/samples';
 const baseSettings = {
   enabled: true, explorer_only: false, peek: true, zone_edge: 'right', reduce_transparency: false,
-  theme: 'light', lang: 'en', accent: 'gold', anthropic_key: '', r2_account: '', r2_bucket: '', r2_key: '',
+  theme: 'light', lang: 'en', anthropic_key: '', r2_account: '', r2_bucket: '', r2_key: '',
   r2_secret: '', r2_public: '', vt_key: '', yara_rules: '', watches: [], pentest: false, pentest_consented_at: 0,
 };
 let settings = { ...baseSettings, ...(SCN.settings || {}) };
@@ -55,6 +55,9 @@ const fixtures = {
   },
   file_info: () => SCN.file_info ?? { is_dir: false, items: 0, size: 123456, modified: now - 3600 },
   read_text: () => SCN.text ?? '{\n  "hello": "world",\n  "list": [1, 2, 3]\n}\n',
+  thumb: ({ path }) => (SCN.thumbs ? { src: convertFileSrc(path), icon: false } : null),
+  desktop_picture: () => SCN.desktop ?? null,
+  title_bar: () => null,
   toast_height: () => null, toast_hide: () => null, toast_show: () => null,
   drag_icon: () => 'C:\\icon.png',
   trash: () => null,
