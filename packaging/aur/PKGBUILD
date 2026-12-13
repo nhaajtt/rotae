@@ -20,7 +20,7 @@ optdepends=('ffmpeg: video and audio actions'
 provides=('rotae')
 conflicts=('rotae')
 source=("https://github.com/nhaajtt/rotae/releases/download/v${pkgver}/Rotae_${pkgver}_amd64.deb")
-sha256sums=('SKIP')
+sha256sums=('bf986569df72a166a162158abd00bfc0df173f6ea81fb19868e73fca978f0784')
 
 package() {
   bsdtar -xf data.tar.* -C "$pkgdir"

@@ -32,5 +32,5 @@ modules:
     sources:
       - type: file
         url: https://github.com/nhaajtt/rotae/releases/download/v1.3.1/Rotae_1.3.1_amd64.deb
-        sha256: REPLACE_WITH_THE_RELEASE_DIGEST
+        sha256: bf986569df72a166a162158abd00bfc0df173f6ea81fb19868e73fca978f0784
         dest-filename: rotae.deb
