@@ -33,7 +33,11 @@
     Write-Host ("Rotae: downloading {0} ({1:N0} MB)..." -f $release.tag_name, ($asset.size / 1MB))
     Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
 
-    $actual = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLower()
+    # not Get-FileHash: Windows PowerShell opened from PowerShell 7 doesn't find it
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($file)
+    try { $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLower() }
+    finally { $stream.Dispose(); $sha.Dispose() }
     if ($actual -ne $expected) { throw "SHA-256 does not match. Expected $expected, got $actual. Nothing was installed." }
     Write-Host 'Rotae: SHA-256 matches.'
 
