@@ -736,3 +736,12 @@ fn recipe_keeps_files_a_custom_step_only_seemed_to_make() {
     assert!(d.join("unrelated.bin").exists(), "a file the recipe didn't really make was deleted");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn yaml_values_stay_as_written() {
+    let v = super::text::yaml_to_value("zip: 02134\ncountry: no\nbig: 1_000\non: true\nn: 12\nx: 1.5\nday: 2024-01-02\nnone: ~\n").unwrap();
+    let want = serde_json::json!({ "zip": "02134", "country": "no", "big": "1_000", "on": true, "n": 12, "x": 1.5, "day": "2024-01-02", "none": null });
+    assert_eq!(v, want);
+    assert_eq!(super::text::yaml_to_value("a: 1\na: 2\n").unwrap(), serde_json::json!({ "a": 2 }));
+    assert!(super::text::yaml_to_value("a: [1, 2\nb: 3\n").is_err());
+}

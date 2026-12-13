@@ -20,24 +20,24 @@ image = "0.25"
 moxcms = "0.8"
 webp = "0.3"
 base64 = "0.22"
-sha2 = "0.10"
+sha2 = "0.11"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-oxipng = { version = "9", default-features = false, features = ["parallel"] }
+oxipng = { version = "10", default-features = false, features = ["parallel"] }
 pdfium-render = "0.9"
-md-5 = "0.10"
-sha1 = "0.10"
-infer = "0.19"
+md-5 = "0.11"
+sha1 = "0.11"
+infer = "0.22"
 flate2 = "1"
-age = "0.11"
-serde_yaml = "0.9"
-toml = { version = "0.8", features = ["preserve_order"] }
+age = "0.13"
+serde-saphyr = "2.2"
+toml = { version = "1", features = ["preserve_order"] }
 quick-xml = "0.42"
 similar = "2"
 qrcode = { version = "0.14", default-features = false, features = ["image", "svg"] }
 rqrr = "0.11"
-vtracer = "0.6"
+vtracer = "1"
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "std"] }
-getrandom = "0.3"
+getrandom = "0.4"
 libc = "0.2"
 
 [profile.release]

@@ -327,12 +327,10 @@ fn vectorize(src: &Path) -> Result<PathBuf> {
     let img = open(src)?;
     // tracing time grows fast with size; logos and drawings look the same at 1600 px
     let img = if img.width().max(img.height()) > 1600 { img.resize(1600, 1600, imageops::FilterType::Lanczos3) } else { img };
-    let png = temp_file("png");
-    img.save(&png)?;
     let out = out_path(src, None, "svg");
-    let cfg = vtracer::Config { filter_speckle: 4, color_precision: 6, layer_difference: 16, ..Default::default() };
-    let r = vtracer::convert_image_to_svg(&png, &out, cfg).map_err(|e| anyhow::anyhow!(e));
-    let _ = std::fs::remove_file(png);
-    r?;
+    let rgba = img.to_rgba8();
+    let pixels = vtracer::ColorImage { width: rgba.width() as usize, height: rgba.height() as usize, pixels: rgba.into_raw() };
+    let svg = vtracer::Config::default().build().and_then(|p| p.to_svg(&pixels)).map_err(|e| anyhow::anyhow!("{e}"))?;
+    std::fs::write(&out, svg)?;
     Ok(out)
 }

@@ -515,7 +515,7 @@ fn load_data(src: &Path) -> Result<serde_json::Value> {
     let text = read(src)?;
     Ok(match ext(src).as_str() {
         "json" => parse_json(&text)?,
-        "yaml" | "yml" => serde_yaml::from_str(&text).context("not valid YAML")?,
+        "yaml" | "yml" => yaml_to_value(&text).context("not valid YAML")?,
         "toml" => toml_to_json(toml::from_str::<toml::Value>(&text).context("not valid TOML")?),
         "xml" => xml_to_value(&text)?,
         e => bail!("can't read .{e} as data"),
@@ -526,7 +526,7 @@ fn data_to(src: &Path, to: &str) -> Result<PathBuf> {
     let v = load_data(src)?;
     let text = match to {
         "json" => serde_json::to_string_pretty(&v)?,
-        "yaml" => serde_yaml::to_string(&v)?,
+        "yaml" => serde_saphyr::to_string(&v)?,
         "toml" => {
             // TOML documents must be tables
             let v = if v.is_object() { v } else { serde_json::json!({ "items": v }) };
@@ -537,6 +537,19 @@ fn data_to(src: &Path, to: &str) -> Result<PathBuf> {
     let out = out_path(src, None, if to == "yaml" { "yaml" } else { to });
     std::fs::write(&out, text)?;
     Ok(out)
+}
+
+/// Values stay as they were written: a postcode like `02134`, `1_000` and the country code `no` are
+/// text, not a number or false. Of a key given twice the last one counts, as in most readers.
+pub(crate) fn yaml_to_value(text: &str) -> Result<serde_json::Value> {
+    let options = serde_saphyr::options! {
+        strict_booleans: true,
+        leading_zero_numbers_as_strings: true,
+        underscored_numbers_as_strings: true,
+        duplicate_keys: serde_saphyr::options::DuplicateKeyPolicy::LastWins,
+        non_finite_float_policy: serde_saphyr::options::NonFiniteFloatPolicy::PassThrough,
+    };
+    Ok(serde_saphyr::from_str_with_options(text, options)?)
 }
 
 /// TOML dates and times become plain text (serde would write them as a private wrapper object).

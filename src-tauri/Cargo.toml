@@ -21,31 +21,31 @@ image = "0.25"
 moxcms = "0.8"
 webp = "0.3"
 base64 = "0.22"
-sha2 = "0.10"
+sha2 = "0.11"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-oxipng = { version = "9", default-features = false, features = ["parallel"] }
+oxipng = { version = "10", default-features = false, features = ["parallel"] }
 pdfium-render = "0.9"
-md-5 = "0.10"
-sha1 = "0.10"
-infer = "0.19"
-age = "0.11"
-serde_yaml = "0.9"
-toml = { version = "0.8", features = ["preserve_order"] }
+md-5 = "0.11"
+sha1 = "0.11"
+infer = "0.22"
+age = "0.13"
+serde-saphyr = "2.2"
+toml = { version = "1", features = ["preserve_order"] }
 quick-xml = "0.42"
 similar = "2"
 flate2 = "1"
 qrcode = { version = "0.14", default-features = false, features = ["image", "svg"] }
 rqrr = "0.11"
-vtracer = "0.6"
+vtracer = "1"
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "std"] }
 tauri-plugin-drag = "2.1.1"
-getrandom = "0.3"
+getrandom = "0.4"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
 
 # Linux: the pointer and modifier state for Shift-drag on X11 (GTK comes with Tauri)
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
+gtk = "0.19"
 # getuid() for the private scratch folder in the shared /tmp
 libc = "0.2"
 
@@ -90,3 +90,9 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# The released 2.1.1 needs GTK 0.18, which holds back Tauri on every system; the move to 0.19 is
+# merged there but not published yet. Remove when a newer release is out.
+[patch.crates-io]
+drag = { git = "https://github.com/crabnebula-dev/drag-rs", rev = "af41fddf5661ba26068929f6cb5c7401f0ade0f1" }
+tauri-plugin-drag = { git = "https://github.com/crabnebula-dev/drag-rs", rev = "af41fddf5661ba26068929f6cb5c7401f0ade0f1" }
