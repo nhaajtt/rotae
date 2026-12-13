@@ -2,7 +2,7 @@
 
 ## 1.4.0
 
-- A new look for the whole app. The wheel is real glass now: it bends what is on your screen behind it, and the file
+- A new look for the whole app on Windows and Linux (the Mac app keeps its own). The wheel is real glass now: it bends what is on your screen behind it, and the file
   you drag stands in the middle as its own picture.
 - The main window hangs on a wheel of the same glass, in front of the picture you are working on or your own desktop.
 - Files are shown as their own thumbnails everywhere: activity, shelf, renaming, the progress card, PDF pages.
@@ -11,6 +11,8 @@
 - Recipes are put together by clicking the steps; the Wheel page shows the wheel itself, and you click an action to move it.
 - "Reduce transparency" swaps the glass for a plain wheel. The colour choice in the tray is gone.
 - New installs start in English; Vietnamese is one click away in Settings.
+- The wheel's outer ring always fits on the screen, also when you let it open at the very edge.
+- PDFs show their first page as their picture.
 - Fixed: making a 10-bit video (an iPhone's HDR videos) fit a size no longer fails.
 
 ## 1.3.1
