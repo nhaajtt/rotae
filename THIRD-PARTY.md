@@ -7,10 +7,9 @@ Rotae ships with:
 | [PDFium](https://pdfium.googlesource.com/pdfium/) (`pdfium.dll`, build from [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries)) | Reading and rendering PDFs | BSD-3-Clause / Apache-2.0 |
 | [Tauri](https://tauri.app) and its plugins | App shell | MIT / Apache-2.0 |
 | Rust crates listed in `src-tauri/Cargo.lock` | Image, PDF, archive, crypto and data handling | MIT / Apache-2.0 / BSD and similar |
-| [Wix Madefor Display](https://fonts.google.com/specimen/Wix+Madefor+Display) (website) | Font | SIL Open Font License 1.1 |
+| [Wix Madefor Display](https://fonts.google.com/specimen/Wix+Madefor+Display) (app, website, film) | Font | SIL Open Font License 1.1 |
 | "Zenit-B Helios-44-2 2012 G1" by George Chernilevsky, Wikimedia Commons (website, film, README) | Photo, edited | Public domain |
 | "Photography" by A. Brothers, 1892, page 41, Internet Archive (website) | Scan | Public domain |
-| [Wix Madefor Display](https://github.com/wix-incubator/wixmadefor) | Fonts | SIL Open Font License 1.1 |
 
 Add-ons are **not** included in the installer. They are downloaded from their official
 releases only when you press *Download* in Settings › Add-ons, and keep their own licenses:

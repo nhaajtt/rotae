@@ -14,10 +14,10 @@ kind of file: convert, compress, crop, sign, transcribe, check, share. Everythin
 [**Download for Windows**](https://github.com/nhaajtt/rotae/releases/latest) ·
 [**Install on Mac**](#mac) ·
 [Website](https://rotae.nhaajt.com) ·
-[Watch the 50-second film](docs/media/intro.mp4) ·
+[Watch the 40-second film](docs/media/intro.mp4) ·
 [9:16 version](docs/media/vertical.mp4)
 
-<img src="docs/media/demo.gif" width="760" alt="Dragging a photo with Shift held opens a round menu; dropping it on PNG converts the file" />
+<img src="docs/media/demo.gif" width="760" alt="Dragging a photo with Shift held opens a glass wheel; dropping it on Remove BG cuts the camera out" />
 
 </div>
 

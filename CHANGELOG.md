@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 1.4.0
 
 - A new look for the whole app. The wheel is real glass now: it bends what is on your screen behind it, and the file
   you drag stands in the middle as its own picture.

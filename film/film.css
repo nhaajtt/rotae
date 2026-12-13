@@ -1,0 +1,230 @@
+/* A desktop for the film: the windows on it are the app's own pages. */
+@font-face {
+  font-family: 'Wix Madefor Display';
+  src: url('/fonts/wix-latin.woff2') format('woff2');
+  font-weight: 400 800;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+:root {
+  color-scheme: light;
+}
+[hidden] {
+  display: none !important;
+}
+#desktop {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #8d8d8d url('/film/files/wall.jpg') left center / cover;
+  font: 600 14px/1.3 'Wix Madefor Display', sans-serif;
+  color: #fff;
+}
+iframe {
+  position: absolute;
+  border: 0;
+  background: none;
+}
+
+.icon {
+  position: absolute;
+  width: 148px;
+  margin: -62px 0 0 -74px;
+  padding: 9px 6px 8px;
+  border-radius: 10px;
+  text-align: center;
+}
+.icon.sel {
+  background: rgb(255 255 255 / 0.22);
+}
+.icon span {
+  display: grid;
+  place-items: center;
+  height: 88px;
+}
+.icon img {
+  max-width: 118px;
+  max-height: 88px;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.35));
+}
+.icon p {
+  margin-top: 7px;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.75);
+}
+.icon.new {
+  animation: land 0.5s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+@keyframes land {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+#overlay {
+  width: 560px;
+  height: 560px;
+}
+#toast {
+  width: 420px;
+  height: 124px;
+  right: 12px;
+  bottom: 58px;
+  opacity: 0;
+  transform: translateY(16px);
+  transition: 0.4s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+#toast.up {
+  opacity: 1;
+  transform: none;
+}
+
+footer {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+  height: 46px;
+  padding: 0 20px;
+  background: #d6d6d5;
+  color: #272524;
+}
+#tile {
+  width: 24px;
+  border-radius: 5px;
+}
+.folder {
+  position: absolute;
+  left: 50%;
+  width: 30px;
+  height: 22px;
+  margin-left: -15px;
+  border-radius: 4px;
+  background: linear-gradient(#f0b93f 0 0) 0 4px / 100% 100% no-repeat, linear-gradient(#d99a20 0 0) 0 0 / 46% 8px no-repeat;
+}
+
+#shift {
+  position: absolute;
+  left: 40%;
+  bottom: 74px;
+  padding: 13px 30px;
+  border-radius: 99px;
+  background: #272524;
+  color: #f3f3f3;
+  font: 650 19px 'Wix Madefor Display', sans-serif;
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  transition: 0.22s;
+}
+#shift.down {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+#ghost {
+  position: absolute;
+  left: -44px;
+  top: -44px;
+  width: 88px;
+  height: 88px;
+  display: grid;
+  place-items: center;
+  opacity: 0.8;
+  transition: opacity 0.25s;
+}
+#ghost.faint {
+  opacity: 0.4;
+}
+#ghost img {
+  max-width: 88px;
+  max-height: 66px;
+}
+#hand {
+  position: absolute;
+  left: -3px;
+  top: -2px;
+  width: 27px;
+}
+
+#window {
+  position: absolute;
+  width: 1060px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #d6d6d5;
+  color: #272524;
+  box-shadow: 0 26px 70px rgb(0 0 0 / 0.5);
+  opacity: 0;
+  transform: scale(0.95);
+  transition: 0.32s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+#window.open {
+  opacity: 1;
+  transform: none;
+}
+#window header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding-left: 11px;
+  font-size: 13px;
+  font-weight: 500;
+}
+#window header img {
+  width: 17px;
+}
+#window header i {
+  position: absolute;
+  right: 17px;
+  width: 11px;
+  height: 11px;
+  background:
+    linear-gradient(45deg, transparent 46%, currentcolor 46% 54%, transparent 54%),
+    linear-gradient(-45deg, transparent 46%, currentcolor 46% 54%, transparent 54%);
+}
+#hub {
+  position: static;
+  display: block;
+  width: 1060px;
+  height: 660px;
+}
+#dark {
+  position: absolute;
+  inset: 0;
+  background: #1b1a19;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s;
+}
+#dark.on {
+  opacity: 1;
+}
+
+/* 9:16, for phones */
+@media (max-aspect-ratio: 1/1) {
+  #desktop {
+    background-position: 28% center;
+  }
+  #toast {
+    right: 50%;
+    margin-right: -210px;
+    bottom: 90px;
+  }
+  #shift {
+    left: 50%;
+    bottom: 240px;
+  }
+  #window {
+    transform: scale(0.62);
+    transform-origin: 0 0;
+  }
+  #window.open {
+    transform: scale(0.66);
+  }
+}

@@ -17,9 +17,9 @@ fn own_storage<'a, R: tauri::Runtime, M: Manager<R>>(b: WebviewWindowBuilder<'a,
 
 /// Overlay (radial menu) size in logical pixels.
 const OVERLAY: f64 = 560.0;
-/// How far the wheel itself (with its labels) reaches from the middle: the window may hang over the
-/// edge of the screen by what is left, so the wheel can still open close to the edge.
-const REACH: f64 = 212.0;
+/// How far the wheel reaches from the middle with its outer ring open: the window may hang over the
+/// edge of the screen by what is left, so the wheel opens as close to the edge as it can be read.
+const REACH: f64 = 256.0;
 const TOAST: (f64, f64) = (420.0, 124.0);
 const MARGIN: f64 = 8.0;
 

@@ -11,6 +11,7 @@ import { ago, doneTitle } from './words.js';
 const SEEN = 'rotae.seen'; // newest job id the user has looked at
 let history = [];
 let filter = 'all';
+let first = true; // the list is not there yet when the window opens right on this page
 
 const failed = (r) => r.state === 'error' || r.state === 'partial';
 const unseen = () => history.filter((r) => failed(r) && r.id > Number(localStorage.getItem(SEEN) || 0)).length;
@@ -20,7 +21,9 @@ async function load() {
   shared.nav?.();
   // redrawing marks every failure as seen: only do that while someone is looking at the list,
   // or a failure that arrives while the window is hidden would never light up the badge
-  if (shared.view?.() !== 'activity' || document.hidden || !document.hasFocus()) return;
+  const opening = first;
+  first = false;
+  if (shared.view?.() !== 'activity' || (!opening && (document.hidden || !document.hasFocus()))) return;
   const main = document.getElementById('main');
   // a download or a fix in progress would be reset by a redraw: the next click or tab redraws anyway
   if (main?.querySelector('button[data-busy]')) return;
