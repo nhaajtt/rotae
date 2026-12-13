@@ -372,8 +372,11 @@ addEventListener('keydown', (e) => {
 });
 
 (async () => {
-  apps = (await loadContext(invoke)).apps;
-  const req = await invoke('hub_take');
-  open(req || { view: 'actions' });
+  // finding the installed apps takes seconds the first time: the page is up before that, and the
+  // lists that name apps are drawn again unless something has been typed by then
+  const loading = loadContext(invoke);
+  open((await invoke('hub_take')) || { view: 'actions' });
+  apps = (await loading).apps;
+  if (['actions', 'menu'].includes(state.view) && !$main.querySelector('input')?.value) show(state.view);
 })();
 

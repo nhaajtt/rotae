@@ -6,6 +6,7 @@
   after one command.
 - YAML files convert with their values as written: a postcode like `02134` stays text, a block merged with `<<` is
   merged, and a number too long for JSON no longer stops the conversion.
+- Fixed: the window stayed empty for some seconds the first time it opened.
 - Every library is up to date; this closes the reports against serde_json, cookie and curve25519-dalek.
 
 ## 1.3.0
