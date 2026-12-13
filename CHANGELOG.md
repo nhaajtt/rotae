@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- Fixed: making a 10-bit video (an iPhone's HDR videos) fit a size no longer fails.
+
 ## 1.3.1
 
 - Linux: the install command now also brings speech to text, capa, FLOSS and YARA-X, so every add-on is there

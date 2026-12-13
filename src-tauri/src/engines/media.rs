@@ -302,7 +302,28 @@ fn target_size(src: &Path, mb: f64, progress: Progress) -> Result<Vec<PathBuf>> 
     let out = out_path(src, Some(&label), "mp4");
     for _ in 0..2 {
         let v = format!("{}k", video as u32);
-        let pass1 = s(&["-i", &src_s, "-c:v", "libx264", "-preset", "medium", "-b:v", &v, "-vf", &vf, "-pass", "1", "-passlogfile", log_s, "-an", "-f", "null", null]);
+        let pass1 = s(&[
+            "-i",
+            &src_s,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-b:v",
+            &v,
+            "-vf",
+            &vf,
+            "-pass",
+            "1",
+            "-passlogfile",
+            log_s,
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            "-f",
+            "null",
+            null,
+        ]);
         tools::ffmpeg(&pass1, dur, &|p| progress(p * 0.5))?;
         let mut pass2 = s(&["-i", &src_s, "-c:v", "libx264", "-preset", "medium", "-b:v", &v, "-vf", &vf, "-pass", "2", "-passlogfile", log_s, "-pix_fmt", "yuv420p"]);
         if audio > 0.0 {

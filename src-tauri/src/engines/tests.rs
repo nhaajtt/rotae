@@ -131,6 +131,10 @@ fn media() {
     check(&v, Action::Mute);
     check(&v, Action::StripMetadata);
     check(&v, Action::Trim { start: 0.5, end: 2.0 });
+    // ten bits a colour, as phones film HDR
+    let ten = d.join("ten.mkv");
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p10le", ten.to_str().unwrap()]);
+    check(&[ten], Action::TargetSize { mb: 1.0 });
     let merged = check(&[mp4, silent], Action::Merge);
     assert!((tools::duration(&merged[0]) - 5.0).abs() < 0.3);
 
