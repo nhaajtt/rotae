@@ -5,11 +5,13 @@
 
 use super::security::curl;
 use anyhow::{bail, Context, Result};
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // --- The table of add-ons ---------------------------------
 
-/// tool id, GitHub repo, asset name must contain, exe name
+/// tool id, GitHub repo or address, words the download's name must have (`!word`: must not), exe name
 pub const TOOLS: &[(&str, &str, &str, &str)] = &[
     // FFmpeg is not shipped inside the app; this downloads the official Windows build on request
     ("ffmpeg", "BtbN/FFmpeg-Builds", "win64-gpl.zip", "ffmpeg.exe"),
@@ -17,11 +19,25 @@ pub const TOOLS: &[(&str, &str, &str, &str)] = &[
     ("floss", "mandiant/flare-floss", "windows", "floss.exe"),
     ("upx", "upx/upx", "win64", "upx.exe"),
     ("qpdf", "qpdf/qpdf", "msvc64", "qpdf.exe"),
-    ("yara", "VirusTotal/yara-x", "windows", "yr.exe"),
-    ("whisper", "ggml-org/whisper.cpp", "whisper-bin-x64", "whisper-cli.exe"),
+    ("yara", "VirusTotal/yara-x", "x86_64-pc-windows !capi", "yr.exe"),
+    // whisper.cpp's "latest" release often has no Windows build, so a build that has one is named
+    ("whisper", "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip", "", "whisper-cli.exe"),
     ("upscale", "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip", "", "realesrgan-ncnn-vulkan.exe"),
     ("ai", "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip", "", "onnxruntime.dll"),
 ];
+
+/// SHA-256 of whole downloads, for named ones whose files aren't all in `PINNED`.
+const ARCHIVES: &[(&str, &str)] = &[("whisper", "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b")];
+
+/// Whether a release's file is the one `want` describes.
+fn is_wanted(name: &str, want: &str) -> bool {
+    let name = name.to_lowercase();
+    name.ends_with(".zip")
+        && want.split(' ').all(|w| match w.strip_prefix('!') {
+            Some(not) => !name.contains(not),
+            None => name.contains(w),
+        })
+}
 
 /// Files some tools need besides the program: (url, file name, smallest plausible size).
 fn tool_extras(id: &str) -> &'static [(&'static str, &'static str, u64)] {
@@ -190,7 +206,7 @@ fn install_tool_once(id: &str) -> Result<PathBuf> {
     }
     #[cfg(not(windows))]
     let (source, want) = (linux_source(id).context("unknown tool")?, "");
-    let mut digest = None;
+    let mut digest = ARCHIVES.iter().find(|a| cfg!(windows) && a.0 == id).map(|a| a.1.to_string());
     let url = if source.starts_with("https://") {
         source.to_string()
     } else {
@@ -199,10 +215,7 @@ fn install_tool_once(id: &str) -> Result<PathBuf> {
             .arg(format!("https://api.github.com/repos/{source}/releases/latest"))
             .output()?;
         let v: serde_json::Value = serde_json::from_slice(&api.stdout).context("GitHub didn't answer")?;
-        let asset = v["assets"]
-            .as_array()
-            .and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(|n| n.to_lowercase().contains(want) && n.ends_with(".zip"))))
-            .context("no Windows download found")?;
+        let asset = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(|n| is_wanted(n, want)))).context("no Windows download found")?;
         digest = Some(
             asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).context("GitHub didn't publish a checksum for this download, so it wasn't installed")?.to_lowercase(),
         );
@@ -288,6 +301,9 @@ fn install_whisper_model() -> Result<PathBuf> {
 /// what was asked for and must not fill the disk.
 const MAX_DOWNLOAD: &str = "2147483648";
 
+/// Set while `install_all` runs in a terminal: downloads say how far they are.
+static SHOW: AtomicBool = AtomicBool::new(false);
+
 fn download(url: &str, to: &Path, min_size: u64) -> Result<()> {
     let mut child = super::tools::quiet(&curl())
         .args(["-sfL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2", "--max-time", "1800", "--max-filesize", MAX_DOWNLOAD, "-o"])
@@ -295,12 +311,76 @@ fn download(url: &str, to: &Path, min_size: u64) -> Result<()> {
         .arg(url)
         .spawn()?;
     super::tools::adopt(child.id());
-    let ok = child.wait()?.success();
+    let name = url.rsplit('/').next().unwrap_or(url);
+    let ok = loop {
+        if !SHOW.load(Ordering::Relaxed) {
+            break child.wait()?;
+        }
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        let mb = std::fs::metadata(to).map(|m| m.len()).unwrap_or(0) >> 20;
+        print!("\r      {name}  {mb} MB ");
+        let _ = std::io::stdout().flush();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    .success();
     if !ok || std::fs::metadata(to).map(|m| m.len()).unwrap_or(0) < min_size {
         let _ = std::fs::remove_file(to);
-        bail!("download failed: {}", url.rsplit('/').next().unwrap_or(url));
+        bail!("download failed: {name}");
     }
     Ok(())
+}
+
+/// Whether an add-on is there with every file it needs.
+fn complete(id: &str) -> bool {
+    tool_path(id).is_some() && tool_extras(id).iter().all(|(_, n, _)| tool_file(id, n).is_some())
+}
+
+/// What an add-on is for, in the list `install_all` prints.
+fn purpose(id: &str) -> &'static str {
+    match id {
+        "ffmpeg" => "FFmpeg: video and sound",
+        "capa" => "capa: what a program can do",
+        "floss" => "FLOSS: hidden text in programs",
+        "upx" => "UPX: packed programs",
+        "qpdf" => "qpdf: PDF passwords",
+        "yara" => "YARA-X: malware rules",
+        "whisper" => "whisper.cpp and its model: speech to text",
+        "upscale" => "Real-ESRGAN and its model: photos four times larger",
+        "ai" => "ONNX Runtime and two models: remove backgrounds, blur faces",
+        _ => "",
+    }
+}
+
+/// `rotae --install-addons`, which the install command runs: every add-on that isn't here yet, one
+/// after the other. One that fails doesn't stop the rest; `false` when any did.
+pub fn install_all() -> bool {
+    SHOW.store(std::io::stdout().is_terminal(), Ordering::Relaxed);
+    // over the line that says how far the download is, where there is one
+    let back = if SHOW.load(Ordering::Relaxed) { "\r" } else { "" };
+    let mut whole = true;
+    for (n, (id, ..)) in TOOLS.iter().enumerate() {
+        println!("[{}/{}] {}", n + 1, TOOLS.len(), purpose(id));
+        if complete(id) {
+            println!("      already here");
+            continue;
+        }
+        #[cfg(not(windows))]
+        if let Some(hint) = linux_hint(id).filter(|_| !(*id == "whisper" && tool_path("whisper").is_some())) {
+            println!("      not a download here: {hint}");
+            continue;
+        }
+        match install_tool(id) {
+            Ok(_) => println!("{back}      installed, checksum right{:30}", ""),
+            Err(e) => {
+                whole = false;
+                println!("{back}      not installed: {e:#}{:30}", "");
+            }
+        }
+    }
+    SHOW.store(false, Ordering::Relaxed);
+    whole
 }
 
 #[derive(serde::Serialize)]
@@ -324,7 +404,7 @@ pub async fn tools_status() -> Vec<ToolInfo> {
             // there, the model is a normal download
             #[cfg(not(windows))]
             let hint = hint.filter(|_| !(t.0 == "whisper" && tool_path("whisper").is_some()));
-            ToolInfo { id: t.0, installed: tool_path(t.0).is_some() && tool_extras(t.0).iter().all(|(_, n, _)| tool_file(t.0, n).is_some()), hint }
+            ToolInfo { id: t.0, installed: complete(t.0), hint }
         })
         .collect()
 }
@@ -332,4 +412,39 @@ pub async fn tools_status() -> Vec<ToolInfo> {
 #[tauri::command]
 pub async fn tools_install(id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || install_tool(&id).map(|_| ()).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn want(id: &str) -> &'static str {
+        TOOLS.iter().find(|t| t.0 == id).unwrap().2
+    }
+
+    #[test]
+    fn picks_the_program_for_this_processor() {
+        let names = [
+            "yara-x-capi-v1.25.0-aarch64-pc-windows-msvc.zip",
+            "yara-x-capi-v1.25.0-x86_64-pc-windows-msvc.zip",
+            "yara-x-v1.25.0-aarch64-pc-windows-msvc.zip",
+            "yara-x-v1.25.0-x86_64-pc-windows-msvc.zip",
+            "yara-x-v1.25.0-x86_64-unknown-linux-gnu.gz",
+        ];
+        let picked: Vec<_> = names.into_iter().filter(|n| is_wanted(n, want("yara"))).collect();
+        assert_eq!(picked, ["yara-x-v1.25.0-x86_64-pc-windows-msvc.zip"]);
+        assert!(is_wanted("ffmpeg-master-latest-win64-gpl.zip", want("ffmpeg")));
+        assert!(!is_wanted("ffmpeg-master-latest-win64-gpl-shared.zip", want("ffmpeg")));
+        assert!(is_wanted("qpdf-12.4.3-msvc64.zip", want("qpdf")));
+    }
+
+    /// A named download isn't checked against GitHub, so its checksum has to be in this file.
+    #[test]
+    fn every_named_download_has_a_checksum() {
+        for (id, source, ..) in TOOLS.iter().filter(|t| t.1.starts_with("https://")) {
+            let sum = ARCHIVES.iter().any(|a| a.0 == *id) || PINNED.iter().any(|p| p.0 == *id);
+            assert!(sum, "{id}: {source}");
+            assert!(!purpose(id).is_empty());
+        }
+    }
 }

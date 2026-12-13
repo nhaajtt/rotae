@@ -37,10 +37,30 @@ mac_link_cli() {
     ln -sfn "$1/Rotae.app/Contents/MacOS/rotae-cli" "$link"
     case ":$PATH:" in
       *":$bin:"*) mac_say "type rotae in a terminal to use it from the command line." ;;
-      *) mac_say "for the rotae command, add ~/.local/bin to your PATH:"
-         mac_say "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.zshrc" ;;
+      *) line='export PATH="$HOME/.local/bin:$PATH"'
+         grep -qsF "$line" "$HOME/.zshrc" || printf '\n%s\n' "$line" >> "$HOME/.zshrc"
+         mac_say "new terminals know the rotae command (~/.local/bin is now on your PATH, in ~/.zshrc)." ;;
     esac
   fi
+}
+
+# What Rotae's actions use on a Mac comes from Homebrew.
+mac_addons() {
+  brew="$(command -v brew || true)"
+  [ -n "$brew" ] || { [ -x /opt/homebrew/bin/brew ] && brew=/opt/homebrew/bin/brew; }
+  if [ -z "$brew" ]; then
+    mac_say "video, sound, PDF passwords and subtitles need tools from Homebrew (https://brew.sh):"
+    mac_say "  install Homebrew, then run this command again."
+    return 0
+  fi
+  mac_say "getting what its actions use from Homebrew..."
+  for p in ffmpeg qpdf whisper.cpp upx yara-x; do
+    if "$brew" list --formula "$p" >/dev/null 2>&1 || HOMEBREW_NO_AUTO_UPDATE=1 "$brew" install "$p" >/dev/null 2>&1 </dev/null; then
+      printf '  + %s\n' "$p"
+    else
+      printf '  - %s (Homebrew could not install it)\n' "$p"
+    fi
+  done
 }
 
 mac_uninstall() {
@@ -113,6 +133,7 @@ install_mac() {
   mv "$dest/.Rotae.app.new" "$dest/Rotae.app"
 
   mac_link_cli "$dest"
+  mac_addons
   mac_say "${version:+$version }is installed in $dest. It lives in the menu bar."
   mac_say "To use it: in Finder, press on a file, hold Shift and drag onto the wheel that opens."
   [ -n "$trusted" ] || mac_say "macOS will ask before the first start: open System Settings > Privacy & Security and choose Open Anyway."
@@ -231,9 +252,40 @@ Icon=rotae
 Terminal=false
 Categories=Utility;
 EOF
+    # the rotae command; only ever replace a link, never a real file someone put there
+    if [ -L "$bin/rotae" ] || [ ! -e "$bin/rotae" ]; then ln -sfn "$bin/Rotae.AppImage" "$bin/rotae"; fi
+    case ":$PATH:" in
+      *":$bin:"*) ;;
+      *) line='export PATH="$HOME/.local/bin:$PATH"'
+         grep -qsF "$line" "$HOME/.profile" || printf '\n%s\n' "$line" >> "$HOME/.profile"
+         say "the rotae command works from your next login on (~/.local/bin is now on your PATH, in ~/.profile)." ;;
+    esac
     say "installed to $bin/Rotae.AppImage"
     ;;
 esac
+
+# an icon on the desktop too, where there is one
+desk="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+if [ -n "$desk" ] && [ "$desk" != "$HOME" ] && [ -d "$desk" ]; then
+  for entry in "${XDG_DATA_HOME:-$HOME/.local/share}/applications/rotae.desktop" /usr/share/applications/Rotae.desktop /usr/share/applications/rotae.desktop; do
+    if [ -f "$entry" ]; then install -m 0755 "$entry" "$desk/rotae.desktop"; break; fi
+  done
+fi
+
+# the rest of what its actions use: from the distribution, then from Rotae's own add-ons (checked by SHA-256)
+app="$(command -v rotae || true)"
+[ "$kind" = appimage ] && app="$HOME/.local/bin/Rotae.AppImage"
+if [ "$kind" = deb ]; then
+  for p in qpdf upx-ucl; do
+    have "${p%-ucl}" || $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y "$p" >/dev/null 2>&1 || say "$p isn't in this distribution."
+  done
+elif [ "$kind" = rpm ] && have dnf; then
+  for p in qpdf upx; do have "$p" || $SUDO dnf install -y "$p" >/dev/null 2>&1 || say "$p isn't in this distribution."; done
+fi
+if [ -n "$app" ]; then
+  say "getting its add-ons (background removal, face blur and 4x enlargement, about 280 MB the first time)..."
+  "$app" --install-addons </dev/null || say "some add-ons didn't arrive: run this command again, or use Settings > Add-ons."
+fi
 
 if [ "$PENTEST" -eq 1 ]; then
   if have apt-get && [ -n "$SUDO$( [ "$(id -u)" -eq 0 ] && echo root)" ]; then

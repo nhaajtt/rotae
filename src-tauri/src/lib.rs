@@ -7,6 +7,8 @@ mod jobs;
 #[cfg(test)]
 mod lib_tests;
 mod naming;
+#[cfg(windows)]
+mod path;
 mod platform;
 mod settings;
 mod share;
@@ -207,6 +209,27 @@ fn opened_with(app: &tauri::AppHandle, argv: Vec<String>) {
             let _ = windows::open_hub_now(app, paths, "actions".into(), None);
         });
     }
+}
+
+/// The two jobs the installers ask of the program itself, without a window: `--install-addons` and, on
+/// Windows, `--path add|remove`. Gives the exit code, or nothing when the app should start as usual.
+pub fn setup_command() -> Option<i32> {
+    let mut args = std::env::args().skip(1);
+    let done = match (args.next()?.as_str(), args.next().as_deref()) {
+        ("--install-addons", None) => {
+            // a program with windows isn't given the terminal it was started from
+            #[cfg(windows)]
+            unsafe {
+                use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+                AttachConsole(ATTACH_PARENT_PROCESS);
+            }
+            engines::addons::install_all()
+        }
+        #[cfg(windows)]
+        ("--path", Some(change @ ("add" | "remove"))) => path::set(change == "add").is_ok(),
+        _ => return None,
+    };
+    Some(i32::from(!done))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

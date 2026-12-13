@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
+- One command installs everything: the app, an icon on the desktop, the command `rotae` in new terminals, and every
+  add-on (FFmpeg, speech to text, background removal, 4x enlargement, PDF passwords, program analysis), each checked.
+  `rotae --install-addons` does the last part on its own. Uninstalling takes the add-ons and the PATH entry away again.
+- Fixed: the YARA-X add-on downloaded a developers' package for ARM instead of the program.
+- Fixed: the speech-to-text add-on could not be downloaded, because whisper.cpp's newest release has no Windows build.
 - New app icon: a purple periodic-table tile, "Ro".
 
 ## 1.2.1

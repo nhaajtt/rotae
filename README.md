@@ -53,7 +53,7 @@ Everything else is one search away under **More**.
 | **Programs** (.exe, .dll) | Open in x64dbg/IDA/Ghidra/Binary Ninja/DIE…, PE report with imphash and section entropy, signature check, strings, capa*, FLOSS*, UPX unpack*, Windows Sandbox |
 | **Any file** | Real type check (catches `invoice.pdf.exe`), hashes, VirusTotal lookup by hash, encrypt (age), shred, who is using it, copy path as WSL/URL/Markdown, zip, send to a phone over Wi-Fi, upload to your Cloudflare R2 |
 
-\* Optional add-ons, downloaded from their official releases only when you ask, in Settings › Add-ons.
+\* Add-ons, downloaded from their official releases and checked: the install command brings them all; after the .exe alone, get them in Settings › Add-ons.
 
 ### Also
 
@@ -73,7 +73,7 @@ Rotae works offline. Nothing is uploaded unless you choose an action that says s
 
 | Reaches the internet | When |
 |---|---|
-| GitHub / Hugging Face | Only when you press *Download* on an add-on |
+| GitHub / Hugging Face | Only by the install command, or when you press *Download* on an add-on |
 | VirusTotal | *VirusTotal* sends the file's SHA-256, never the file |
 | Claude API | *Translate* / *Summarize* send that text file with your own key |
 | Your Cloudflare R2 bucket | *Upload link* |
@@ -83,7 +83,15 @@ API keys are encrypted with Windows DPAPI, readable only by your Windows account
 
 ## Install
 
-Download `Rotae_x.y.z_x64-setup.exe` from [Releases](https://github.com/nhaajtt/rotae/releases/latest) and run it.
+```powershell
+irm https://rotae.nhaajt.com/install.ps1 | iex
+```
+
+Paste it into PowerShell (5.1 or 7). That one command installs the app with everything its actions use (FFmpeg, speech to text, background removal and the
+other add-ons, about 730 MB the first time, each checked before it is used), puts an icon on the desktop and the command
+`rotae` on your PATH. Run it again to update.
+
+Or download `Rotae_x.y.z_x64-setup.exe` from [Releases](https://github.com/nhaajtt/rotae/releases/latest) and run it.
 No admin rights needed. Windows SmartScreen may warn about a new app: choose **More info → Run anyway**.
 
 Requires Windows 10 or 11 (64-bit).
