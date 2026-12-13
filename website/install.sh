@@ -283,7 +283,7 @@ elif [ "$kind" = rpm ] && have dnf; then
   for p in qpdf upx; do have "$p" || $SUDO dnf install -y "$p" >/dev/null 2>&1 || say "$p isn't in this distribution."; done
 fi
 if [ -n "$app" ]; then
-  say "getting its add-ons (background removal, face blur and 4x enlargement, about 230 MB the first time)..."
+  say "getting its add-ons (speech to text, background removal, 4x enlargement, program analysis, about 490 MB the first time)..."
   "$app" --install-addons </dev/null || say "some add-ons didn't arrive: run this command again, or use Settings > Add-ons."
 fi
 

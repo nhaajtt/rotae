@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1
+
+- Linux: the install command now also brings speech to text, capa, FLOSS and YARA-X, so every add-on is there
+  after one command.
+- YAML files convert with their values as written: a postcode like `02134` stays text, a block merged with `<<` is
+  merged, and a number too long for JSON no longer stops the conversion.
+- Every library is up to date; this closes the reports against serde_json, cookie and curve25519-dalek.
+
 ## 1.3.0
 
 - One command installs everything: the app, an icon on the desktop, the command `rotae` in new terminals, and every

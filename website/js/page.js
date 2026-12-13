@@ -22,7 +22,10 @@ function choose() {
     : odd === "mac" ? say("This Mac seems to have an Intel chip. Rotae for Mac needs Apple silicon, M1 or later.", "Máy Mac này có vẻ dùng chip Intel, còn Rotae cho Mac cần chip Apple, M1 trở lên.")
     : odd === "linux" ? say("This computer seems to have an ARM chip. The Linux version is x86-64 only for now.", "Máy này có vẻ dùng chip ARM, còn bản Linux hiện chỉ có cho x86-64.")
     : say(`Picked for this computer: ${NAMES[mine]}.`, `Đã chọn sẵn cho máy này: ${NAMES[mine]}.`);
-  $("get").textContent = mine ? say(`Download for ${NAMES[mine]}`, `Tải cho ${NAMES[mine]}`) : say("Download", "Tải về");
+  $("line").textContent = chosen === "win" ? "irm https://rotae.nhaajt.com/install.ps1 | iex" : "curl -fsSL https://rotae.nhaajt.com/install.sh | sh";
+  $("how").textContent = phone ? say("One command installs it on Windows, Mac or Linux.", "Một dòng lệnh là cài xong, trên Windows, Mac hoặc Linux.")
+    : chosen === "win" ? say("Paste it into PowerShell and press Enter. It installs everything.", "Dán vào PowerShell rồi nhấn Enter. Nó cài trọn bộ.")
+    : say("Paste it into Terminal and press Enter. It installs everything.", "Dán vào Terminal rồi nhấn Enter. Nó cài trọn bộ.");
 }
 onLang(choose);
 for (const button of document.querySelectorAll("[data-os]")) button.addEventListener("click", () => { chosen = button.dataset.os; choose(); });
@@ -34,10 +37,6 @@ fetch("https://api.github.com/repos/nhaajtt/rotae/releases/latest")
     if (!release) return;
     version = `v${release.tag_name.replace(/^v/, "")}`;
     $("version").textContent = `${version}.`;
-    const exe = release.assets?.find((file) => /-setup\.exe$/i.test(file.name));
-    if (!exe) return;
-    for (const a of document.querySelectorAll(".exe")) a.href = exe.browser_download_url;
-    $("exe-size").textContent = `${(exe.size / 1048576).toFixed(0)} MB, x64`;
   })
   .catch(() => {});
 
@@ -53,7 +52,7 @@ for (const button of document.querySelectorAll(".copy")) {
     label();
   });
 }
-$("share").addEventListener("click", async () => {
+for (const button of document.querySelectorAll(".share")) button.addEventListener("click", async () => {
   const url = "https://rotae.nhaajt.com/";
   try {
     if (navigator.share) await navigator.share({ title: "Rotae", url });

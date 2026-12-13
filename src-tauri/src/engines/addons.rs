@@ -27,12 +27,15 @@ pub const TOOLS: &[(&str, &str, &str, &str)] = &[
 ];
 
 /// SHA-256 of whole downloads, for named ones whose files aren't all in `PINNED`.
+#[cfg(not(windows))]
+const ARCHIVES: &[(&str, &str)] = &[("whisper", "7978ec026fa2da4c0618ef05cab45316406f93fe34aa51889a3c88e66711baa0")];
+#[cfg(windows)]
 const ARCHIVES: &[(&str, &str)] = &[("whisper", "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b")];
 
 /// Whether a release's file is the one `want` describes.
 fn is_wanted(name: &str, want: &str) -> bool {
     let name = name.to_lowercase();
-    name.ends_with(".zip")
+    (name.ends_with(".zip") || name.ends_with(".tar.gz"))
         && want.split(' ').all(|w| match w.strip_prefix('!') {
             Some(not) => !name.contains(not),
             None => name.contains(w),
@@ -55,30 +58,43 @@ fn tool_extras(id: &str) -> &'static [(&'static str, &'static str, u64)] {
     }
 }
 
-/// Linux: add-ons that come from the distribution or another installer instead of a download.
+/// Linux and Mac: add-ons that come from the system's own packages instead of a download.
 #[cfg(not(windows))]
 pub fn linux_hint(id: &str) -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        return Some(match id {
+            "ffmpeg" => "brew install ffmpeg",
+            "upx" => "brew install upx",
+            "qpdf" => "brew install qpdf",
+            "yara" => "brew install yara-x",
+            "whisper" => "brew install whisper.cpp",
+            "capa" => "pipx install flare-capa",
+            "floss" => "pipx install flare-floss",
+            _ => return None,
+        });
+    }
     Some(match id {
         "ffmpeg" => "sudo apt install ffmpeg",
-        "capa" => "pipx install flare-capa",
-        "floss" => "pipx install flare-floss",
         "upx" => "sudo apt install upx-ucl",
         "qpdf" => "sudo apt install qpdf",
-        "yara" => "cargo install yara-x-cli",
-        // the model is still downloaded here once whisper-cli is on PATH
-        "whisper" => "build whisper.cpp from github.com/ggml-org/whisper.cpp and put whisper-cli on PATH",
         _ => return None,
     })
 }
 
-/// Linux builds of the add-ons that are downloaded (pinned below).
+/// Linux builds of the add-ons that are downloaded, as in `TOOLS`: where from, and the words the
+/// download's name must have. Named addresses are pinned below.
 #[cfg(not(windows))]
-fn linux_source(id: &str) -> Option<&'static str> {
-    match id {
-        "upscale" => Some("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"),
-        "ai" => Some("https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-1.22.0.tgz"),
-        _ => None,
-    }
+fn linux_source(id: &str) -> Option<(&'static str, &'static str)> {
+    Some(match id {
+        "capa" => ("mandiant/capa", "linux !arm64 !py"),
+        "floss" => ("mandiant/flare-floss", "linux !arm64 !py"),
+        "yara" => ("VirusTotal/yara-x", "x86_64-unknown-linux !capi"),
+        // whisper.cpp publishes no Linux program; .github/workflows/whisper-linux.yml builds it
+        "whisper" => ("https://github.com/nhaajtt/rotae/releases/download/whisper-1.9.6/whisper-cli-linux-x64.tar.gz", ""),
+        "upscale" => ("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip", ""),
+        "ai" => ("https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-1.22.0.tgz", ""),
+        _ => return None,
+    })
 }
 
 /// The program (or library) file an add-on provides on this system.
@@ -197,16 +213,12 @@ fn install_tool_once(id: &str) -> Result<PathBuf> {
     #[allow(unused_variables)]
     let (_, source, want, _) = *TOOLS.iter().find(|t| t.0 == id).context("unknown tool")?;
     #[cfg(not(windows))]
-    if id == "whisper" {
-        return install_whisper_model();
-    }
-    #[cfg(not(windows))]
     if let Some(hint) = linux_hint(id) {
         bail!("{}", missing(id, hint));
     }
     #[cfg(not(windows))]
-    let (source, want) = (linux_source(id).context("unknown tool")?, "");
-    let mut digest = ARCHIVES.iter().find(|a| cfg!(windows) && a.0 == id).map(|a| a.1.to_string());
+    let (source, want) = linux_source(id).context("unknown tool")?;
+    let mut digest = ARCHIVES.iter().find(|a| a.0 == id).map(|a| a.1.to_string());
     let url = if source.starts_with("https://") {
         source.to_string()
     } else {
@@ -215,7 +227,7 @@ fn install_tool_once(id: &str) -> Result<PathBuf> {
             .arg(format!("https://api.github.com/repos/{source}/releases/latest"))
             .output()?;
         let v: serde_json::Value = serde_json::from_slice(&api.stdout).context("GitHub didn't answer")?;
-        let asset = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(|n| is_wanted(n, want)))).context("no Windows download found")?;
+        let asset = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(|n| is_wanted(n, want)))).context("no download for this system found")?;
         digest = Some(
             asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).context("GitHub didn't publish a checksum for this download, so it wasn't installed")?.to_lowercase(),
         );
@@ -277,24 +289,6 @@ fn install_tool_once(id: &str) -> Result<PathBuf> {
     }
     let _ = std::fs::remove_dir_all(&old);
     tool_path(id).context("the download didn't contain the program")
-}
-
-/// Linux: whisper-cli comes from the user's own build; only the speech model is downloaded.
-#[cfg(not(windows))]
-fn install_whisper_model() -> Result<PathBuf> {
-    let cli = tool_path("whisper").with_context(|| missing("whisper", ""))?;
-    let dir = tools_dir().join("whisper");
-    std::fs::create_dir_all(&dir)?;
-    let model = dir.join("ggml-base.bin");
-    let tmp = dir.join("ggml-base.bin.part");
-    download(WHISPER_MODEL, &tmp, 10_000_000)?;
-    let want = PINNED.iter().find(|p| p.1 == "ggml-base.bin").map(|p| p.2).unwrap_or_default();
-    if super::files::sha256(&tmp)? != want {
-        let _ = std::fs::remove_file(&tmp);
-        bail!("ggml-base.bin didn't match its known checksum, so it wasn't installed");
-    }
-    std::fs::rename(&tmp, &model)?;
-    Ok(cli)
 }
 
 /// The largest add-on (FFmpeg, the AI runtime) is a few hundred MB; anything far bigger is not
@@ -367,8 +361,8 @@ pub fn install_all() -> bool {
             continue;
         }
         #[cfg(not(windows))]
-        if let Some(hint) = linux_hint(id).filter(|_| !(*id == "whisper" && tool_path("whisper").is_some())) {
-            println!("      not a download here: {hint}");
+        if let Some(hint) = linux_hint(id) {
+            println!("      comes from your system: {hint}");
             continue;
         }
         match install_tool(id) {
@@ -436,6 +430,21 @@ mod tests {
         assert!(is_wanted("ffmpeg-master-latest-win64-gpl.zip", want("ffmpeg")));
         assert!(!is_wanted("ffmpeg-master-latest-win64-gpl-shared.zip", want("ffmpeg")));
         assert!(is_wanted("qpdf-12.4.3-msvc64.zip", want("qpdf")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn picks_the_linux_program() {
+        let pick = |id: &str, names: &[&'static str]| -> Vec<&'static str> { names.iter().copied().filter(|n| is_wanted(n, linux_source(id).unwrap().1)).collect() };
+        let capa = ["capa-v10.0.0-linux-arm64.zip", "capa-v10.0.0-linux-py313.zip", "capa-v10.0.0-linux.zip", "capa-v10.0.0-windows.zip", "capa-v10.0.0-macos.zip"];
+        assert_eq!(pick("capa", &capa), ["capa-v10.0.0-linux.zip"]);
+        let yara = [
+            "yara-x-capi-v1.25.0-x86_64-unknown-linux-gnu.tar.gz",
+            "yara-x-v1.25.0-aarch64-unknown-linux-gnu.tar.gz",
+            "yara-x-v1.25.0-x86_64-unknown-linux-gnu.tar.gz",
+            "yara-x-v1.25.0-x86_64-pc-windows-msvc.zip",
+        ];
+        assert_eq!(pick("yara", &yara), ["yara-x-v1.25.0-x86_64-unknown-linux-gnu.tar.gz"]);
     }
 
     /// A named download isn't checked against GitHub, so its checksum has to be in this file.
