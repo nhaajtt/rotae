@@ -439,10 +439,9 @@ pub(super) fn merge_deleted_marks(xml: &[u8]) -> Result<Vec<u8>> {
                 }
             }
             Event::End(_) => {
-                if names.pop().as_deref() == Some("p") {
-                    if let Some(s) = open_p.pop() {
-                        end_of.insert(s, idx);
-                    }
+                if let (Some("p"), Some(s)) = (names.pop().as_deref(), open_p.last().copied()) {
+                    open_p.pop();
+                    end_of.insert(s, idx);
                 }
             }
             _ => {}
