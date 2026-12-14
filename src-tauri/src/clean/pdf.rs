@@ -498,7 +498,7 @@ fn refs_in(o: &Object, out: &mut std::collections::BTreeSet<ObjectId>) {
 
 /// Objects the file text holds ("12 0 obj") that something points to but that did not load: the file's index lists
 /// too few objects, and a copy written from what did load would lose them.
-fn unloaded_objects(d: &[u8], doc: &Document) -> usize {
+pub(super) fn unloaded_objects(d: &[u8], doc: &Document) -> usize {
     let mut wanted = std::collections::BTreeSet::new();
     doc.objects.values().for_each(|o| refs_in(o, &mut wanted));
     wanted.retain(|id| !doc.objects.contains_key(id));

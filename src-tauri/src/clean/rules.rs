@@ -846,11 +846,25 @@ mod tests {
     #[test]
     fn a_part_number_that_passes_the_checksum_is_only_looks_like_and_a_card_stays_sure() {
         let looks = |t: &str| find_read(t).into_iter().map(|(h, l)| (h.kind, l)).collect::<Vec<_>>();
-        for t in ["Part no 4111 1111 1111 1111 in stock", "Order 4111111111111111", "Serial: 4111-1111-1111-1111", "Ma hang 4111 1111 1111 1111", "Mã hàng: 4111111111111111", "SKU 5500 0000 0000 0004"] {
+        for t in [
+            "Part no 4111 1111 1111 1111 in stock",
+            "Order 4111111111111111",
+            "Serial: 4111-1111-1111-1111",
+            "Ma hang 4111 1111 1111 1111",
+            "Mã hàng: 4111111111111111",
+            "SKU 5500 0000 0000 0004",
+        ] {
             assert_eq!(looks(t), [("payment card number", true)], "{t}");
         }
         // honest cards stay sure, also when an order word is somewhere else or a card word stands next to it
-        for t in ["card 4111 1111 1111 1111 ok", "Visa 4111 1111 1111 1111", "Order paid with card 4111 1111 1111 1111", "Số thẻ 4111 1111 1111 1111", "4111 1111 1111 1111", "Thanh toán đơn hàng: 4111111111111111"] {
+        for t in [
+            "card 4111 1111 1111 1111 ok",
+            "Visa 4111 1111 1111 1111",
+            "Order paid with card 4111 1111 1111 1111",
+            "Số thẻ 4111 1111 1111 1111",
+            "4111 1111 1111 1111",
+            "Thanh toán đơn hàng: 4111111111111111",
+        ] {
             assert_eq!(looks(t), [("payment card number", false)], "{t}");
         }
     }

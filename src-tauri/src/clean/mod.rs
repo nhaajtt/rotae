@@ -12,6 +12,7 @@ mod office;
 mod pdf;
 mod pic;
 mod pkgcheck;
+pub mod redact;
 pub mod rules;
 
 /// Largest file this reads into memory (pictures, documents); larger ones are refused, not guessed at.
