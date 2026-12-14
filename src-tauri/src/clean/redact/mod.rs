@@ -1,4 +1,4 @@
-//! Covering areas of a PDF so that what lay under them is taken out of the file, not painted over.
+//! Coverin(None, Some(bx)) => cut_page(&mut doc, pid, bx, geo.map_or([0.0; 4], |g| g.0), r.whole_lines).map(|c| (c, bx.clone())), areas of a PDF so that what lay under them is taken out of the file, not painted over.
 //!
 //! The rest of a page stays real text. A page that cannot be handled surely becomes a picture (only that page), and
 //! the report says which pages and why. Nothing here ever says the file is "safe": it lists what was removed, what was
@@ -11,6 +11,7 @@
 mod attack;
 mod content;
 mod font;
+mod layout;
 mod std14;
 #[cfg(test)]
 mod tests;
@@ -26,13 +27,22 @@ use std::path::Path;
 pub struct Request {
     pub page: usize,
     pub rects: Vec<[f64; 4]>,
+    /// "Cover whole lines": every box becomes a band from 18 points inside the left edge of the page to 18 points
+    /// inside the right one, so that nothing of the length of a covered word is left to measure.
+    pub whole_lines: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind")]
 pub enum Kind {
     /// The page stays text; letters under the boxes were cut out of its instructions.
-    Text { letters: usize, hidden_letters: usize },
+    Text {
+        letters: usize,
+        hidden_letters: usize,
+        /// Lines that could not be laid out again and were covered whole, and why (one entry for each).
+        lines_covered_whole: usize,
+        why_whole: Vec<String>,
+    },
     /// The page was made into a picture (with the boxes burnt in), and why.
     Picture { reason: String },
 }
@@ -58,12 +68,6 @@ thread_local!(pub static FAULT: std::cell::Cell<&'static str> = const { std::cel
 thread_local!(pub static NO_COMPARE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 #[cfg(test)]
 thread_local!(pub static NO_VERIFY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
-// Test hook of the attack: the secret shifts of the layout, as numbers between -1 and 1 (class * 3 + kind); none given means the real key.
-#[cfg(test)]
-thread_local!(pub static FORCE: std::cell::RefCell<Option<Vec<f64>>> = const { std::cell::RefCell::new(None) });
-// How many different covered texts the last run found (each has its own shifts).
-#[cfg(test)]
-thread_local!(pub static CLASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 pub(crate) fn planted(name: &str) -> bool {
     #[cfg(test)]
     {
@@ -187,38 +191,42 @@ fn annots_clear(doc: &Document, pid: ObjectId, boxes: &[Rect]) -> Result<(), Str
     Ok(())
 }
 
-/// Grid of the boxes, in points of the page as shown.
-const BOX_GRID: f64 = 3.0;
-/// Every box reaches at least this far beyond what was drawn for it.
-const BOX_MARGIN: f64 = 1.5;
-
-/// A box made by the reader or the rules hugs the word, and its numbers stand in the file (the cover). So each box
-/// grows outward to a grid of the page: two words that end in the same cell get the same box.
-fn snap_box(sw: f64, sh: f64, b: &[f64; 4]) -> [f64; 4] {
-    if !b.iter().all(|v| v.is_finite()) || sw <= 0.0 || sh <= 0.0 || planted("exact_box") {
+/// A box as a band across the page as shown: from 18 points inside the left edge to 18 points inside the right edge.
+fn band(sw: f64, b: &[f64; 4]) -> [f64; 4] {
+    if !b.iter().all(|v| v.is_finite()) || sw <= 36.0 {
         return *b;
     }
-    let lo = |v: f64, size: f64| (((v * size - BOX_MARGIN) / BOX_GRID).floor() * BOX_GRID).max(0.0) / size;
-    let hi = |v: f64, size: f64| (((v * size + BOX_MARGIN) / BOX_GRID).ceil() * BOX_GRID).min(size) / size;
-    let (x0, y0) = (lo(b[0], sw), lo(b[1], sh));
-    let (x1, y1) = (hi(b[0] + b[2], sw), hi(b[1] + b[3], sh));
-    [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)]
+    [18.0 / sw, b[1], 1.0 - 36.0 / sw, b[3]]
 }
 
 /// Rewrites the instructions of one page and draws the cover last, outside every `q`, clip and transformation of
 /// the page. Err is the reason the page cannot be handled surely.
-fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect]) -> Result<(usize, usize), String> {
+/// What cutting a page found: letters taken out, lines covered whole, and where the lines stand.
+struct Cut {
+    letters: usize,
+    hidden: usize,
+    why_whole: Vec<String>,
+    /// The places (user space) of the lines that were laid out anew: what stands there is compared in another way.
+    bands: Vec<Rect>,
+    count_bands: Vec<Rect>,
+    expected: usize,
+}
+
+fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Cut, String> {
     annots_clear(doc, pid, boxes)?;
-    let (mut new_ops, stats, open) = {
+    let (mut new_ops, stats, open, covers, empty_boxes, bands) = {
         let ops = content::decode(doc, pid).map_err(|e| e.0)?;
         let res = match doc.get_page_resources(pid) {
             Ok((Some(r), _)) => r.clone(),
             Ok((None, ids)) => ids.first().and_then(|i| doc.get_dictionary(*i).ok()).cloned().unwrap_or_else(empty),
             Err(_) => empty(),
         };
-        let mut w = Walker::new(doc, boxes, true);
+        let mut w = Walker::new(doc, boxes, true, page, whole_mode);
         let new_ops = w.run(ops, &res, ID as Mat).map_err(|e| e.0)?;
-        (new_ops, w.stats, w.open_q)
+        let covers: Vec<[(f64, f64); 4]> = w.plan.covers.iter().map(|c| c.pts).collect();
+        let empty_boxes: Vec<Rect> = boxes.iter().zip(&w.plan.box_letters).filter(|(_, l)| !**l).map(|(b, _)| *b).collect();
+        let bands: Vec<Rect> = w.plan.lines.iter().map(|l| l.band(&page)).collect();
+        (new_ops, w.stats, w.open_q, covers, empty_boxes, bands)
     };
     use lopdf::content::Operation as Op;
     for _ in 0..open {
@@ -227,8 +235,17 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect]) -> Result<(usize,
     if !planted("no_cover") {
         new_ops.push(Op::new("q", vec![]));
         new_ops.push(Op::new("g", vec![0.into()]));
-        for b in boxes {
+        // a box that held no letter is drawn as asked; over a covered text the cover follows the line
+        for b in &empty_boxes {
             new_ops.push(Op::new("re", vec![Object::Real(b[0]), Object::Real(b[1]), Object::Real(b[2] - b[0]), Object::Real(b[3] - b[1])]));
+            new_ops.push(Op::new("f", vec![]));
+        }
+        for c in &covers {
+            new_ops.push(Op::new("m", vec![content::r4(c[0].0), content::r4(c[0].1)]));
+            for p in &c[1..] {
+                new_ops.push(Op::new("l", vec![content::r4(p.0), content::r4(p.1)]));
+            }
+            new_ops.push(Op::new("h", vec![]));
             new_ops.push(Op::new("f", vec![]));
         }
         new_ops.push(Op::new("Q", vec![]));
@@ -239,7 +256,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect]) -> Result<(usize,
     let id = doc.add_object(Object::Stream(s));
     let page = doc.get_object_mut(pid).and_then(|p| p.as_dict_mut()).map_err(|_| "the page cannot be changed".to_string())?;
     page.set("Contents", Object::Reference(id));
-    Ok((stats.glyphs, stats.hidden))
+    Ok(Cut { letters: stats.glyphs, hidden: stats.hidden, why_whole: stats.whole, bands, count_bands: stats.count_bands, expected: stats.expected_in_bands })
 }
 
 /// The page as a picture with the boxes burnt in; the page is replaced by one that holds only that picture.
@@ -291,8 +308,7 @@ fn to_picture(doc: &mut Document, pid: ObjectId, original: &[u8], index: usize, 
 }
 
 /// Text that PDFium still finds inside the box of a page of the copy (only whether there is any is used).
-fn text_left(copy: &[u8], index: usize, boxes: &[Rect]) -> Result<bool> {
-    use pdfium_render::prelude::*;
+fn text_left(copy: &[u8], index: usize, boxes: &[Rect], bands: &[Rect]) -> Result<bool> {
     let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(copy, None).map_err(|e| anyhow!("can't open the copy: {e}"))?;
     let page = doc.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
     #[cfg(test)]
@@ -300,10 +316,23 @@ fn text_left(copy: &[u8], index: usize, boxes: &[Rect]) -> Result<bool> {
         return Ok(false);
     }
     let t = page.text().map_err(|e| anyhow!("{e}"))?;
-    for b in boxes {
-        let s = t.inside_rect(PdfRect::new_from_values(b[1] as f32, b[0] as f32, b[3] as f32, b[2] as f32));
-        if s.chars().any(|c| !c.is_whitespace()) {
-            return Ok(true);
+    // a letter that a box touches by less than a tenth of its width stays, so only what lies well inside is looked at;
+    // what stands on a line that was laid out anew is counted in another way (the letters have moved)
+    for c in t.chars().iter() {
+        let Some(ch) = c.unicode_char() else { continue };
+        if ch.is_whitespace() || ch.is_control() {
+            continue;
+        }
+        let Ok(r) = c.loose_bounds() else { continue };
+        let (cx, cy) = (((r.left().value + r.right().value) / 2.0) as f64, ((r.bottom().value + r.top().value) / 2.0) as f64);
+        if bands.iter().any(|q| cx >= q[0] && cx <= q[2] && cy >= q[1] && cy <= q[3]) {
+            continue;
+        }
+        for b in boxes {
+            let (px, py) = (1.5_f64.min((b[2] - b[0]) / 3.0), 2.5_f64.min((b[3] - b[1]) / 3.0));
+            if cx >= b[0] + px && cx <= b[2] - px && cy >= b[1] + py && cy <= b[3] - py {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
@@ -377,28 +406,27 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
     }
     unshare_pages(&mut base)?;
     let pages = base.get_pages();
-    let snapped: Vec<Request> = req
+    let banded: Vec<Request> = req
         .iter()
         .map(|r| {
             let geo = pages.get(&(r.page as u32 + 1)).and_then(|&pid| visible_box(&base, pid).zip(rotation(&base, pid)));
-            let rects = match geo {
-                Some((v, rot)) => {
-                    let (w, h) = (v[2] - v[0], v[3] - v[1]);
-                    let (sw, sh) = if rot % 180 == 0 { (w, h) } else { (h, w) };
-                    r.rects.iter().map(|b| snap_box(sw, sh, b)).collect()
+            let rects = match (geo, r.whole_lines) {
+                (Some((v, rot)), true) => {
+                    let sw = if rot % 180 == 0 { v[2] - v[0] } else { v[3] - v[1] };
+                    r.rects.iter().map(|b| band(sw, b)).collect()
                 }
-                None => r.rects.clone(),
+                _ => r.rects.clone(),
             };
-            Request { page: r.page, rects }
+            Request { page: r.page, rects, whole_lines: r.whole_lines }
         })
         .collect();
-    let req = &snapped[..];
+    let req = &banded[..];
     let mut forced: std::collections::BTreeMap<usize, String> = Default::default();
     let mut looks: std::collections::BTreeMap<usize, (u32, u32, Vec<u8>)> = Default::default();
     for _ in 0..MAX_PASSES {
         let mut doc = base.clone();
         let mut done: Vec<PageOutcome> = Vec::new();
-        let mut user_boxes: Vec<(usize, Vec<Rect>, Vec<[f64; 4]>)> = Vec::new();
+        let mut user_boxes: Vec<Checked> = Vec::new();
         for r in req.iter().filter(|r| !r.rects.is_empty()) {
             let Some(&pid) = pages.get(&(r.page as u32 + 1)) else { bail!("the page {} is not in the file", r.page + 1) };
             let geo = visible_box(&doc, pid).zip(rotation(&doc, pid));
@@ -406,12 +434,18 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
             let kind = match (&forced.get(&r.page), &boxes) {
                 (Some(why), _) => Err((*why).clone()),
                 (None, None) => Err("a page size or turn that cannot be read".to_string()),
-                (None, Some(bx)) => cut_page(&mut doc, pid, bx).map(|(l, h)| (l, h, bx.clone())),
+                (None, Some(bx)) => cut_page(&mut doc, pid, bx, geo.map_or([0.0; 4], |g| g.0), r.whole_lines).map(|c| (c, bx.clone())),
             };
             match kind {
-                Ok((letters, hidden, bx)) => {
-                    done.push(PageOutcome { page: r.page + 1, kind: Kind::Text { letters, hidden_letters: hidden } });
-                    user_boxes.push((r.page, bx, r.rects.clone()));
+                Ok((c, bx)) => {
+                    let (vis, rot) = geo.unwrap_or(([0.0, 0.0, W_DEFAULT, H_DEFAULT], 0));
+                    let mut fr = r.rects.clone();
+                    fr.extend(c.bands.iter().map(|b| from_user(&vis, rot, b)));
+                    done.push(PageOutcome {
+                        page: r.page + 1,
+                        kind: Kind::Text { letters: c.letters, hidden_letters: c.hidden, lines_covered_whole: c.why_whole.len(), why_whole: c.why_whole },
+                    });
+                    user_boxes.push(Checked { page: r.page, boxes: bx, fractions: fr, bands: c.bands, count_bands: c.count_bands, expected: c.expected });
                 }
                 Err(reason) => {
                     to_picture(&mut doc, pid, d, r.page, &r.rects)?;
@@ -425,8 +459,8 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
         doc.save_to(&mut out).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
         // the check that runs every time: the copy is opened again and the text under each box is read
         let mut again = false;
-        for (page, bx, fr) in &user_boxes {
-            if text_left(&out, *page, bx).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
+        for Checked { page, boxes: bx, fractions: fr, bands, count_bands, expected } in &user_boxes {
+            if text_left(&out, *page, bx, bands).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
                 forced.insert(*page, "a letter was still readable under a box after cutting, so the page is a picture".into());
                 again = true;
                 continue;
@@ -443,6 +477,13 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
             if !same_outside(before, &after, fr) {
                 forced.insert(*page, "the page did not look the same outside the boxes after cutting, so it is a picture".into());
                 again = true;
+            } else if !count_bands.is_empty() && !skip_count() {
+                // what stands on the lines that were laid out anew is compared by counting its letters
+                let now = band_letters(&out, *page, count_bands).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?;
+                if now != *expected {
+                    forced.insert(*page, "the letters on the changed lines were not what they should be after cutting, so it is a picture".into());
+                    again = true;
+                }
             }
         }
         if !again {
@@ -487,4 +528,64 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request]) -> Result<Vec<Pag
         bail!("the copy could not be saved: {e}");
     }
     Ok(o.pages)
+}
+
+const W_DEFAULT: f64 = 612.0;
+const H_DEFAULT: f64 = 792.0;
+
+/// What is kept of a page after cutting, for the check that runs every time.
+struct Checked {
+    page: usize,
+    boxes: Vec<Rect>,
+    /// The asked boxes and the places of the changed lines, as fractions of the page as shown.
+    fractions: Vec<[f64; 4]>,
+    bands: Vec<Rect>,
+    count_bands: Vec<Rect>,
+    expected: usize,
+}
+
+/// A rectangle of user space as fractions of the page as shown (the other way round of `to_user`).
+fn from_user(vis: &Rect, rot: i64, r: &Rect) -> [f64; 4] {
+    let (w, h) = (vis[2] - vis[0], vis[3] - vis[1]);
+    let uv = |x: f64, y: f64| match rot {
+        0 => ((x - vis[0]) / w, (vis[3] - y) / h),
+        90 => ((y - vis[1]) / h, (x - vis[0]) / w),
+        180 => ((vis[2] - x) / w, (y - vis[1]) / h),
+        _ => ((vis[3] - y) / h, (vis[2] - x) / w),
+    };
+    let (a, b) = (uv(r[0], r[1]), uv(r[2], r[3]));
+    let (u0, u1, v0, v1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
+    [u0, v0, u1 - u0, v1 - v0]
+}
+
+/// How many letters other than spaces PDFium finds with their middle inside one of the rectangles of a page.
+fn band_letters(pdf: &[u8], index: usize, bands: &[Rect]) -> Result<usize> {
+    let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(pdf, None).map_err(|e| anyhow!("can't open PDF: {e}"))?;
+    let page = doc.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
+    let t = page.text().map_err(|e| anyhow!("{e}"))?;
+    let mut n = 0;
+    for c in t.chars().iter() {
+        let Some(ch) = c.unicode_char() else { continue };
+        if ch.is_whitespace() || ch.is_control() {
+            continue;
+        }
+        let Ok(b) = c.loose_bounds() else { continue };
+        let (cx, cy) = (((b.left().value + b.right().value) / 2.0) as f64, ((b.bottom().value + b.top().value) / 2.0) as f64);
+        if bands.iter().any(|r| cx >= r[0] && cx <= r[2] && cy >= r[1] && cy <= r[3]) {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+/// The planted-fault tests that switch the reading of the copy off also switch this count off.
+fn skip_count() -> bool {
+    #[cfg(test)]
+    {
+        NO_VERIFY.with(|v| v.get())
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
 }

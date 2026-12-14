@@ -3,12 +3,11 @@
 //! A letter that cannot be placed exactly is a fault (`Unsure`), never a guess: the caller then makes the whole page
 //! a picture. The reasons are plain words and never contain page text.
 //!
-//! What a person with a hex editor and the fonts could still learn from the copy is kept small on purpose: no
-//! position, no spacing and no width of a covered letter is written. The text after a covered run starts at a
-//! distance from what lay before it that is rounded to a grid (a tenth of the font size), so only the rough length of
-//! the covered run shows.
+//! What a person with a hex editor and the fonts could still learn from the copy is kept small on purpose: see
+//! `layout.rs`, which says what every number written for a line with a covered word follows from.
 
 use super::font::Font;
+use super::layout::{plan_page, Out, Plan};
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object};
 use std::collections::HashMap;
@@ -67,9 +66,6 @@ struct Gs {
     rise: f64,
     tr: i64,
     tl: f64,
-    /// Where in the new instructions the operand that set `Tw` / `Tc` was written (to round it afterwards).
-    tw_src: Option<(usize, usize)>,
-    tc_src: Option<(usize, usize)>,
 }
 
 #[derive(Default, Debug)]
@@ -77,11 +73,20 @@ pub struct Stats {
     pub glyphs: usize,
     pub hidden: usize,
     pub marked: usize,
+    /// What a reader must find on the changed lines: how many letters other than spaces, and where.
+    pub expected_in_bands: usize,
+    pub count_bands: Vec<Rect>,
+    /// One entry for every line that was covered whole because it could not be laid out, and why.
+    pub whole: Vec<String>,
 }
 
 pub struct Walker<'a> {
     pub doc: &'a Document,
     pub boxes: &'a [Rect],
+    /// The visible rectangle of the page.
+    pub page: Rect,
+    /// "Cover whole lines": every line with a covered letter is covered whole.
+    pub whole_mode: bool,
     /// Text drawn invisible goes entirely: the hidden layer of a scan often lies a little beside the picture.
     pub hide_hidden: bool,
     pub stats: Stats,
@@ -92,52 +97,57 @@ pub struct Walker<'a> {
     collect: bool,
     objs: Vec<Vec<Gl>>,
     obj_no: usize,
-    plan: Plan,
+    pub plan: Plan,
 }
 
-/// What the whole page decided: which text objects are rewritten, where each piece of text now starts, and the
-/// roundings of `Tw` and `Tc`.
-#[derive(Default)]
-struct Plan {
-    touched: Vec<bool>,
-    shift: Vec<Vec<f64>>,
-    qw: f64,
-    qc: f64,
-}
-
-/// The grid for a covered run: a tenth of the font size, in thousandths.
-const GRID: f64 = 100.0;
-/// Lines and rectangles keep no end within this many points of a box, and ends that stay lie on this grid.
+/// Lines and rectangles keep no end within this many points of a box that holds letters.
 const EDGE: f64 = 2.5;
-const EDGE_GRID: f64 = 1.2;
 
 /// What a letter was drawn with.
 #[derive(Clone)]
-struct Ts {
-    font: Vec<u8>,
-    fs: f64,
-    tc: f64,
-    tw: f64,
-    th: f64,
-    rise: f64,
-    tr: i64,
+pub(super) struct Ts {
+    pub font: Vec<u8>,
+    pub fs: f64,
+    pub tc: f64,
+    pub tw: f64,
+    pub th: f64,
+    pub rise: f64,
+    pub tr: i64,
 }
 
-struct Gl {
-    bytes: Vec<u8>,
-    removed: bool,
+pub(super) struct Gl {
+    pub bytes: Vec<u8>,
+    /// Under an asked box (more than a tenth of its width and a fifth of its height).
+    pub hit: bool,
+    /// Invisible text, which goes entirely.
+    pub hidden: bool,
+    /// The asked boxes that hit it.
+    pub boxes: Vec<usize>,
+    /// Width, ascent, descent and space of its font, in thousandths of the size (without letter or word spacing).
+    pub w: f64,
+    pub asc: f64,
+    pub desc: f64,
+    pub spw: f64,
     /// Advance in thousandths of the font size, with `Tc` and `Tw`.
-    adv: f64,
+    pub adv: f64,
     /// Text matrix at the origin of the letter.
-    tm: Mat,
+    pub tm: Mat,
     /// Numbers of a `TJ` standing directly before the letter.
-    kern: f64,
+    pub kern: f64,
     /// A move of the text position came between this letter and the one before.
-    fresh: bool,
-    space: bool,
-    st: Ts,
+    pub fresh: bool,
+    pub space: bool,
+    /// The code is a space (in any font): it leaves no letter for a reader to count.
+    pub blank: bool,
+    pub st: Ts,
     /// The transformation of the page that stood when the letter was drawn.
-    ctm: Mat,
+    pub ctm: Mat,
+}
+
+impl Gl {
+    fn removed(&self) -> bool {
+        self.hit || self.hidden
+    }
 }
 
 enum Ev {
@@ -165,12 +175,9 @@ fn nums(op: &Operation, k: usize) -> Result<Vec<f64>, Unsure> {
     op.operands.iter().map(|o| num(o).filter(|v| v.is_finite()).ok_or_else(|| Unsure("an instruction with a value of the wrong kind".into()))).collect()
 }
 
-fn wq(x: f64, q: f64) -> f64 {
-    if x == 0.0 || q <= 0.0 {
-        x
-    } else {
-        (x / q).round() * q
-    }
+/// A place written to a ten-thousandth of a point: the same layout always gives the same bytes.
+pub(super) fn r4(v: f64) -> Object {
+    Object::Real((v * 1e4).round() / 1e4)
 }
 
 fn number(v: f64) -> Object {
@@ -255,8 +262,21 @@ fn apply_state(op: &Operation, gs: &mut Gs) -> Result<bool, Unsure> {
 }
 
 impl<'a> Walker<'a> {
-    pub fn new(doc: &'a Document, boxes: &'a [Rect], hide_hidden: bool) -> Self {
-        Walker { doc, boxes, hide_hidden, stats: Stats::default(), open_q: 0, fonts: HashMap::new(), collect: false, objs: Vec::new(), obj_no: 0, plan: Plan::default() }
+    pub fn new(doc: &'a Document, boxes: &'a [Rect], hide_hidden: bool, page: Rect, whole_mode: bool) -> Self {
+        Walker {
+            doc,
+            boxes,
+            page,
+            whole_mode,
+            hide_hidden,
+            stats: Stats::default(),
+            open_q: 0,
+            fonts: HashMap::new(),
+            collect: false,
+            objs: Vec::new(),
+            obj_no: 0,
+            plan: Plan::default(),
+        }
     }
 
     fn dict_in<'b>(&'b self, res: &'b Dictionary, k: &[u8]) -> Option<&'b Dictionary> {
@@ -300,16 +320,16 @@ impl<'a> Walker<'a> {
     pub fn run(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
         self.collect = true;
         self.walk(ops.clone(), res, ctm)?;
-        self.plan = plan_page(&self.objs)?;
+        self.plan = plan_page(&self.objs, self.boxes, self.page, self.whole_mode)?;
         self.collect = false;
         self.obj_no = 0;
-        self.stats = Stats::default();
+        self.stats = Stats { whole: self.plan.whole.clone(), expected_in_bands: self.plan.expected_in_bands, count_bands: self.plan.count_bands.clone(), ..Stats::default() };
         self.walk(ops, res, ctm)
     }
 
     fn walk(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
         let mut out: Vec<Operation> = Vec::with_capacity(ops.len());
-        let mut gs = Gs { ctm, font: None, fs: 0.0, tc: 0.0, tw: 0.0, th: 1.0, rise: 0.0, tr: 0, tl: 0.0, tw_src: None, tc_src: None };
+        let mut gs = Gs { ctm, font: None, fs: 0.0, tc: 0.0, tw: 0.0, th: 1.0, rise: 0.0, tr: 0, tl: 0.0 };
         let mut stack: Vec<Gs> = Vec::new();
         let mut pend: Vec<Operation> = Vec::new();
         let mut clip = false;
@@ -324,12 +344,7 @@ impl<'a> Walker<'a> {
             }
             if matches!(op.operator.as_str(), "Tf" | "Tc" | "Tw" | "Tz" | "TL" | "Ts" | "Tr") {
                 apply_state(op, &mut gs)?;
-                match op.operator.as_str() {
-                    "Tw" => gs.tw_src = Some((out.len(), 0)),
-                    "Tc" => gs.tc_src = Some((out.len(), 0)),
-                    _ => {}
-                }
-                out.push(op.clone());
+                out.push(self.clean_state(op));
                 i += 1;
                 continue;
             }
@@ -487,15 +502,25 @@ impl<'a> Walker<'a> {
                 out.extend(sub);
                 continue;
             };
-            if !meets(&b, &near) {
+            let lines = self.touching(&b)?;
+            let under = meets(&b, &near);
+            if !under && lines.is_empty() {
                 out.extend(sub);
                 continue;
             }
             if kind == 2 {
-                return unsure("a drawing with curves or many points under a box");
+                if under {
+                    return unsure("a drawing with curves or many points under a box");
+                }
+                out.extend(sub);
+                continue;
             }
             if !axis || det.abs() < 1e-12 {
-                return unsure("a slanted or squeezed drawing under a box");
+                if under {
+                    return unsure("a slanted or squeezed drawing under a box");
+                }
+                out.extend(sub);
+                continue;
             }
             if kind == 1 {
                 if sub.iter().filter(|o| o.operator == "l").count() != 1 {
@@ -506,8 +531,8 @@ impl<'a> Walker<'a> {
                     return unsure("a slanted line under a box");
                 }
             }
-            let (mut dropped, mut changed, mut rx, mut ry) = (false, false, false, false);
-            for e in near.iter() {
+            let (mut dropped, mut changed) = (false, false);
+            for (ei, e) in near.iter().enumerate() {
                 if !meets(&b, std::slice::from_ref(e)) {
                     continue;
                 }
@@ -520,9 +545,7 @@ impl<'a> Walker<'a> {
                 if clip && !(tx && ty) {
                     return unsure("a clip that ends under a box");
                 }
-                if tx || ty {
-                    rx |= tx;
-                    ry |= ty;
+                if tx || ty || self.plan.box_letters.get(ei).copied().unwrap_or(false) {
                     continue;
                 }
                 // an end inside: cut back along the long side, then along the other if it still touches
@@ -547,20 +570,15 @@ impl<'a> Walker<'a> {
             if dropped {
                 continue;
             }
-            if rx || ry {
-                // reaches through: its ends go to a grid so that they do not follow the width of what lay between
-                if super::planted("keep_through") {
-                    out.extend(sub);
-                    continue;
+            if clip && !lines.is_empty() {
+                return unsure("a clip beside a line with a covered word");
+            }
+            if !lines.is_empty() && !super::planted("exact_underline") {
+                match self.map_ends(&mut b, &lines) {
+                    None => continue,
+                    // a path beside a changed line is always written anew: the same layout gives the same bytes
+                    Some(_) => changed = true,
                 }
-                let r = |v: f64| (v / EDGE_GRID).round() * EDGE_GRID;
-                if rx {
-                    (b[0], b[2]) = (r(b[0]), r(b[2]));
-                }
-                if ry {
-                    (b[1], b[3]) = (r(b[1]), r(b[3]));
-                }
-                changed = true;
             }
             if !changed {
                 out.extend(sub);
@@ -574,17 +592,83 @@ impl<'a> Walker<'a> {
             let (u0, u1) = (inv(b[0], b[1]), inv(b[2], b[3]));
             let (lx, hx, ly, hy) = (u0.0.min(u1.0), u0.0.max(u1.0), u0.1.min(u1.1), u0.1.max(u1.1));
             if kind == 0 {
-                out.push(Operation::new("re", vec![Object::Real(lx), Object::Real(ly), Object::Real(hx - lx), Object::Real(hy - ly)]));
+                out.push(Operation::new("re", vec![r4(lx), r4(ly), r4(hx - lx), r4(hy - ly)]));
             } else {
                 let (p, q) = (pts[0], pts[1]);
                 let (a0, a1) = if p.0 <= q.0 { (lx, hx) } else { (hx, lx) };
                 let (c0, c1) = if p.1 <= q.1 { (ly, hy) } else { (hy, ly) };
-                out.push(Operation::new("m", vec![Object::Real(a0), Object::Real(c0)]));
-                out.push(Operation::new("l", vec![Object::Real(a1), Object::Real(c1)]));
+                out.push(Operation::new("m", vec![r4(a0), r4(c0)]));
+                out.push(Operation::new("l", vec![r4(a1), r4(c1)]));
             }
             out.extend(sub.into_iter().filter(|o| !matches!(o.operator.as_str(), "re" | "m" | "l")));
         }
         Ok(out)
+    }
+
+    /// The lines of the page that were laid out anew and lie beside a path with these bounds. A slanted line with a
+    /// path beside it makes the page "not sure".
+    fn touching(&self, b: &Rect) -> Result<Vec<usize>, Unsure> {
+        let mut v = Vec::new();
+        for (i, l) in self.plan.lines.iter().enumerate() {
+            let (xa, xb) = (l.dx * b[0] + l.dy * b[1], l.dx * b[2] + l.dy * b[3]);
+            let (xc, xd) = (l.dx * b[0] + l.dy * b[3], l.dx * b[2] + l.dy * b[1]);
+            let (x0, x1) = (xa.min(xb).min(xc).min(xd), xa.max(xb).max(xc).max(xd));
+            let (pa, pb, pc, pd) = (-l.dy * b[0] + l.dx * b[1], -l.dy * b[2] + l.dx * b[3], -l.dy * b[0] + l.dx * b[3], -l.dy * b[2] + l.dx * b[1]);
+            let (p0, p1) = (pa.min(pb).min(pc).min(pd), pa.max(pb).max(pc).max(pd));
+            if p1 < l.plo || p0 > l.phi {
+                continue;
+            }
+            let ends = l.bounds.iter().flat_map(|c| [c.0, c.1]).chain(l.runs.iter().flat_map(|r| [r.0, r.1, r.2, r.3]));
+            let (lo, hi) = ends.fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v), a.1.max(v)));
+            if x1 < lo - l.em || x0 > hi + l.em {
+                continue;
+            }
+            if !((l.dx.abs() > 0.999 && l.dy.abs() < 1e-3) || (l.dy.abs() > 0.999 && l.dx.abs() < 1e-3)) {
+                return unsure("a drawing beside slanted text with a covered word");
+            }
+            v.push(i);
+        }
+        Ok(v)
+    }
+
+    /// The ends of a path that lie within an em of the end of a group or of a covered run move with it; an end inside a
+    /// covered run is cut back to the edge of the cover. None when nothing of the path is left.
+    fn map_ends(&self, b: &mut Rect, lines: &[usize]) -> Option<bool> {
+        let mut changed = false;
+        for &i in lines {
+            let l = &self.plan.lines[i];
+            let ax = if l.dx.abs() > 0.5 { 0 } else { 1 };
+            let s = if ax == 0 { l.dx } else { l.dy };
+            let (a, z) = (s * b[ax], s * b[ax + 2]);
+            let (lo, hi) = (a.min(z), a.max(z));
+            let across = if ax == 0 { b[3] - b[1] } else { b[2] - b[0] };
+            let reach = if hi - lo < 0.15 * l.em && across > 0.6 * l.em { 0.35 * l.em } else { l.em };
+            let f = |e: f64, other: f64| -> f64 {
+                for r in &l.runs {
+                    if e > r.0 + 1e-6 && e < r.1 - 1e-6 {
+                        return if other <= r.0 + 1e-6 { r.2 } else { r.3 };
+                    }
+                }
+                let cand = l.bounds.iter().cloned().chain(l.runs.iter().flat_map(|r| [(r.0, r.2), (r.1, r.3)]));
+                let mut best: Option<(f64, f64)> = None;
+                for (old, new) in cand {
+                    let d = (e - old).abs();
+                    if d <= reach && best.is_none_or(|x| d < x.0) {
+                        best = Some((d, new + (e - old)));
+                    }
+                }
+                best.map(|x| x.1).unwrap_or(e)
+            };
+            let (nlo, nhi) = (f(lo, hi), f(hi, lo));
+            if nhi < nlo + 1e-6 {
+                return None;
+            }
+            if (nlo - lo).abs() > 1e-9 || (nhi - hi).abs() > 1e-9 {
+                changed = true;
+                (b[ax], b[ax + 2]) = if s > 0.0 { (nlo, nhi) } else { (-nhi, -nlo) };
+            }
+        }
+        Some(changed)
     }
 
     /// An instruction outside the text goes through as it is (marked content loses its text entries).
@@ -596,7 +680,7 @@ impl<'a> Walker<'a> {
                 return;
             }
         }
-        out.push(op.clone());
+        out.push(self.clean_state(op));
     }
 
     /// For pictures and forms: true when the object lies under a box (or cannot be placed) and is not handled.
@@ -711,8 +795,31 @@ impl<'a> Walker<'a> {
         Some(Operation::new(&op.operator, vec![op.operands[0].clone(), Object::Dictionary(p)]))
     }
 
+    /// The letter and word spacing of the page that a later untouched line may use stays; any other value is written as 0.
+    fn clean_state(&self, op: &Operation) -> Operation {
+        let mut o = op.clone();
+        let fix = |v: &mut Object, tc: bool| {
+            if let Some(x) = num(v) {
+                let ok = if tc { self.plan.tc_ok(x) } else { self.plan.tw_ok(x) };
+                if !ok {
+                    *v = Object::Integer(0);
+                }
+            }
+        };
+        match op.operator.as_str() {
+            "Tc" => o.operands.iter_mut().for_each(|v| fix(v, true)),
+            "Tw" => o.operands.iter_mut().for_each(|v| fix(v, false)),
+            "\"" if o.operands.len() == 3 => {
+                fix(&mut o.operands[0], false);
+                fix(&mut o.operands[1], true);
+            }
+            _ => {}
+        }
+        o
+    }
+
     /// Reads one text object (the instructions between `BT` and `ET`), decides which letters lie under a box, and
-    /// writes it again. An object without removed letters is written as it was.
+    /// writes it again. An object that no covered or hidden letter and no covered line touches is written as it was.
     fn text_object(&mut self, obj: &[Operation], res: &Dictionary, gs: &mut Gs, out: &mut Vec<Operation>) -> Result<(), Unsure> {
         let entry = gs.clone();
         let (ev, gl) = self.simulate(obj, res, gs)?;
@@ -726,36 +833,16 @@ impl<'a> Walker<'a> {
         out.push(Operation::new("BT", vec![]));
         if !touched {
             for op in obj {
-                match op.operator.as_str() {
-                    "Tw" => gs.tw_src = Some((out.len(), 0)),
-                    "Tc" => gs.tc_src = Some((out.len(), 0)),
-                    "\"" => {
-                        gs.tw_src = Some((out.len(), 0));
-                        gs.tc_src = Some((out.len(), 1));
-                    }
-                    _ => {}
-                }
                 self.push_plain(op, res, out);
             }
             out.push(Operation::new("ET", vec![]));
             return Ok(());
         }
-        if gl.iter().any(|g| g.st.th != 1.0) {
-            return unsure("text with a horizontal scale on a line with covered letters");
-        }
-        let (qw, qc) = (self.plan.qw, self.plan.qc);
-        // round the spacing that was written before this object, so the exact value stands nowhere in the file
-        for (src, v, q) in [(entry.tw_src, entry.tw, qw), (entry.tc_src, entry.tc, qc)] {
-            if let (Some((idx, k)), true) = (src, q > 0.0) {
-                if let Some(slot) = out.get_mut(idx).and_then(|o| o.operands.get_mut(k)) {
-                    *slot = Object::Real(wq(v, q));
-                }
-            }
-        }
-        let shift = self.plan.shift[k_obj].clone();
-        let mut em: Em = (entry.font.clone(), entry.fs, wq(entry.tc, qc), wq(entry.tw, qw), entry.th, entry.rise, entry.tr, entry.tl);
-        let mut tw_src = entry.tw_src;
-        let mut tc_src = entry.tc_src;
+        let outs = self.plan.out[k_obj].clone();
+        let plan_drop = self.plan.drop[k_obj].clone();
+        let exact_spaces = super::planted("exact_spaces");
+        let (tc_ok, tw_ok) = (self.plan.tc_ok(entry.tc), self.plan.tw_ok(entry.tw));
+        let mut em: Em = (entry.font.clone(), entry.fs, if tc_ok { entry.tc } else { 0.0 }, if tw_ok { entry.tw } else { 0.0 }, entry.th, entry.rise, entry.tr, entry.tl);
         let mut arr: Vec<Object> = Vec::new();
         let mut buf: Vec<u8> = Vec::new();
         let mut last_vis: Option<usize> = None;
@@ -767,19 +854,17 @@ impl<'a> Walker<'a> {
                 out.push(Operation::new("TJ", vec![Object::Array(std::mem::take(arr))]));
             }
         }
-        let mut state = |want: Em, em: &mut Em, out: &mut Vec<Operation>| {
+        let state = |want: Em, em: &mut Em, out: &mut Vec<Operation>| {
             if want.0 != em.0 || want.1 != em.1 {
                 if let Some(f) = &want.0 {
                     out.push(Operation::new("Tf", vec![Object::Name(f.clone()), number(want.1)]));
                 }
             }
             if want.2 != em.2 {
-                tc_src = Some((out.len(), 0));
-                out.push(Operation::new("Tc", vec![Object::Real(want.2)]));
+                out.push(Operation::new("Tc", vec![number(want.2)]));
             }
             if want.3 != em.3 {
-                tw_src = Some((out.len(), 0));
-                out.push(Operation::new("Tw", vec![Object::Real(want.3)]));
+                out.push(Operation::new("Tw", vec![number(want.3)]));
             }
             if want.4 != em.4 {
                 out.push(Operation::new("Tz", vec![number(want.4 * 100.0)]));
@@ -795,6 +880,8 @@ impl<'a> Walker<'a> {
             }
             *em = want;
         };
+        // what a letter is written with: a laid out line has no word spacing and only a letter spacing that is a style
+        let spacing = |g: &Gl, o: &Out| if o.moved { (o.tc, if exact_spaces { g.st.tw } else { 0.0 }) } else { (g.st.tc, g.st.tw) };
         for e in &ev {
             match e {
                 Ev::Other(k) => {
@@ -803,29 +890,54 @@ impl<'a> Walker<'a> {
                 }
                 Ev::Glyph(gi) => {
                     let g = &gl[*gi];
-                    if g.removed || super::planted("drop_visible") {
+                    if g.removed() || plan_drop[*gi] || super::planted("drop_visible") {
                         continue;
                     }
-                    let want: Em = (Some(g.st.font.clone()), g.st.fs, wq(g.st.tc, qc), wq(g.st.tw, qw), g.st.th, g.st.rise, g.st.tr, em.7);
-                    let cont = *gi > 0 && last_vis == Some(*gi - 1) && !g.fresh;
+                    let o = outs[*gi];
+                    let (tc, tw) = spacing(g, &o);
+                    let want: Em = (Some(g.st.font.clone()), g.st.fs, tc, tw, g.st.th, g.st.rise, g.st.tr, em.7);
+                    // does it follow the letter written before it, possibly after a small kern?
+                    let mut kern: Option<f64> = None;
+                    if let (Some(pj), true) = (last_vis, *gi > 0) {
+                        if pj == *gi - 1 {
+                            let (pg, po) = (&gl[pj], outs[pj]);
+                            if !o.moved && !po.moved {
+                                if !g.fresh {
+                                    kern = Some(g.kern);
+                                }
+                            } else if o.moved && po.moved {
+                                let (ptc, ptw) = spacing(pg, &po);
+                                let pw = (pg.w / 1000.0 * pg.st.fs + ptc + if pg.space { ptw } else { 0.0 }) * pg.st.th * po.n;
+                                let d = o.x - (po.x + pw);
+                                if d.abs() < 0.15 * pg.st.fs.abs() * po.n {
+                                    kern = Some(-(d / o.n) / (g.st.fs * g.st.th) * 1000.0);
+                                }
+                            }
+                        }
+                    }
+                    let cont = kern.is_some();
                     let same_state = want.0 == em.0 && want.1 == em.1 && want.2 == em.2 && want.3 == em.3 && want.5 == em.5 && want.6 == em.6;
+                    let kn = kern.map(|k| if k.abs() < 1e-6 { 0.0 } else { (k * 1000.0).round() / 1000.0 }).unwrap_or(0.0);
                     if cont && same_state {
-                        if g.kern != 0.0 {
+                        if kn != 0.0 {
                             if !buf.is_empty() {
                                 arr.push(Object::String(std::mem::take(&mut buf), lopdf::StringFormat::Literal));
                             }
-                            arr.push(number(g.kern));
+                            arr.push(number(kn));
                         }
                     } else {
                         flush(&mut arr, &mut buf, out);
                         state(want, &mut em, out);
                         if !cont {
                             let mut m = g.tm;
-                            m[4] += shift[*gi] * m[0];
-                            m[5] += shift[*gi] * m[1];
+                            if o.moved {
+                                // a place is written to a ten-thousandth of a point, so that the same layout always gives the same bytes
+                                m[4] = ((m[4] + o.shift * m[0]) * 1e4).round() / 1e4;
+                                m[5] = ((m[5] + o.shift * m[1]) * 1e4).round() / 1e4;
+                            }
                             out.push(Operation::new("Tm", m.iter().map(|v| Object::Real(*v)).collect()));
-                        } else if g.kern != 0.0 {
-                            arr.push(number(g.kern));
+                        } else if kn != 0.0 {
+                            arr.push(number(kn));
                         }
                     }
                     buf.extend_from_slice(&g.bytes);
@@ -834,12 +946,10 @@ impl<'a> Walker<'a> {
             }
         }
         flush(&mut arr, &mut buf, out);
-        // what is left of the text state at the end is written too, so later text finds it as it was (rounded)
-        let fin: Em = (gs.font.clone(), gs.fs, wq(gs.tc, qc), wq(gs.tw, qw), gs.th, gs.rise, gs.tr, gs.tl);
+        // what is left of the text state at the end is written too, so later text finds it as it was
+        let fin: Em = (gs.font.clone(), gs.fs, if self.plan.tc_ok(gs.tc) { gs.tc } else { 0.0 }, if self.plan.tw_ok(gs.tw) { gs.tw } else { 0.0 }, gs.th, gs.rise, gs.tr, gs.tl);
         state(fin, &mut em, out);
         out.push(Operation::new("ET", vec![]));
-        gs.tw_src = tw_src;
-        gs.tc_src = tc_src;
         Ok(())
     }
 
@@ -914,8 +1024,8 @@ impl<'a> Walker<'a> {
                     if gs.fs == 0.0 {
                         return unsure("text of size zero");
                     }
-                    let (asc, desc, two) = match self.font(res, &name) {
-                        Some(f) => (f.ascent, f.descent, f.two_byte),
+                    let (asc, desc, two, spw) = match self.font(res, &name) {
+                        Some(f) => (f.ascent, f.descent, f.two_byte, f.space_width()),
                         None => return unsure("a font whose letter widths cannot be read"),
                     };
                     let hidden = gs.tr == 3 && self.hide_hidden && !super::planted("keep_hidden");
@@ -937,7 +1047,10 @@ impl<'a> Walker<'a> {
                                     let m = mul(&tm, &gs.ctm);
                                     let wx = w / 1000.0 * gs.fs * gs.th;
                                     let (y0, y1) = (desc / 1000.0 * gs.fs + gs.rise, asc / 1000.0 * gs.fs + gs.rise);
-                                    let hit = !super::planted("no_cut") && meets(&bounds_of(&m, 0.0, y0.min(y1), wx, y0.max(y1)), self.boxes);
+                                    let ab = bounds_of(&m, 0.0, y0.min(y1), wx, y0.max(y1));
+                                    let boxes: Vec<usize> =
+                                        if super::planted("no_cut") { Vec::new() } else { (0..self.boxes.len()).filter(|&i| covers_enough(&ab, &self.boxes[i])).collect() };
+                                    let hit = !boxes.is_empty();
                                     if hit {
                                         self.stats.glyphs += 1;
                                     } else if hidden {
@@ -945,7 +1058,24 @@ impl<'a> Walker<'a> {
                                     }
                                     let st = Ts { font: name.clone(), fs: gs.fs, tc: gs.tc, tw: gs.tw, th: gs.th, rise: gs.rise, tr: gs.tr };
                                     ev.push(Ev::Glyph(gl.len()));
-                                    gl.push(Gl { bytes: ch.to_vec(), removed: hit || hidden, adv, tm, kern: carry, fresh, space, st, ctm: gs.ctm });
+                                    gl.push(Gl {
+                                        bytes: ch.to_vec(),
+                                        hit,
+                                        hidden: hidden && !hit,
+                                        boxes,
+                                        w,
+                                        asc,
+                                        desc,
+                                        spw,
+                                        adv,
+                                        tm,
+                                        kern: carry,
+                                        fresh,
+                                        space,
+                                        blank: code == 32,
+                                        st,
+                                        ctm: gs.ctm,
+                                    });
                                     fresh = false;
                                     carry = 0.0;
                                     tm = mul(&trans(adv / 1000.0 * gs.fs * gs.th, 0.0), &tm);
@@ -967,76 +1097,6 @@ impl<'a> Walker<'a> {
         }
         Ok((ev, gl))
     }
-}
-
-/// Reads all letters of the page and decides, for every line that has a covered letter, where each piece of visible
-/// text on it starts. A line is the letters on one baseline in one direction, whatever text object, `q` or `cm` they
-/// stand in (cells of a table on one baseline are one line). Every visible piece of such a line starts on a grid
-/// fixed to the page, a tenth of the biggest font size on the line, each rounded from its own true place and not
-/// from the piece before it: so no start, no gap and no end follows from the width of what was covered, except to
-/// within a step of the grid. `Tw` and `Tc` of such lines are rounded so that their sum is uncertain by the grid.
-fn plan_page(objs: &[Vec<Gl>]) -> Result<Plan, Unsure> {
-    struct P {
-        o: usize,
-        k: usize,
-        ang: i64,
-        perp: f64,
-        along: f64,
-        n: f64,
-        fsp: f64,
-    }
-    let mut v: Vec<P> = Vec::new();
-    for (o, gl) in objs.iter().enumerate() {
-        for (k, g) in gl.iter().enumerate() {
-            let m = mul(&g.tm, &g.ctm);
-            let n = m[0].hypot(m[1]);
-            if !(n.is_finite() && n > 1e-9) {
-                return unsure("a text matrix that cannot be used");
-            }
-            let (dx, dy) = (m[0] / n, m[1] / n);
-            let mut a = dy.atan2(dx);
-            if a <= -std::f64::consts::PI + 1e-3 {
-                a += 2.0 * std::f64::consts::PI;
-            }
-            v.push(P { o, k, ang: (a * 100.0).round() as i64, perp: -dy * m[4] + dx * m[5], along: dx * m[4] + dy * m[5], n, fsp: g.st.fs.abs() * n });
-        }
-    }
-    v.sort_by(|a, b| (a.ang, a.perp).partial_cmp(&(b.ang, b.perp)).unwrap_or(std::cmp::Ordering::Equal));
-    let mut plan = Plan { touched: vec![false; objs.len()], shift: objs.iter().map(|g| vec![0.0; g.len()]).collect(), qw: 0.0, qc: 0.0 };
-    let mut i = 0;
-    while i < v.len() {
-        let mut j = i + 1;
-        while j < v.len() && v[j].ang == v[i].ang && v[j].perp - v[j - 1].perp <= 0.1 * v[j].fsp.max(v[j - 1].fsp) {
-            j += 1;
-        }
-        let line = &v[i..j];
-        i = j;
-        if !line.iter().any(|p| objs[p.o][p.k].removed) {
-            continue;
-        }
-        let fs = line.iter().map(|p| p.fsp).fold(0.0, f64::max);
-        let grid = GRID / 1000.0 * fs;
-        let n_sp = line.iter().filter(|p| objs[p.o][p.k].space && objs[p.o][p.k].st.tw != 0.0).count();
-        let n_c = line.iter().filter(|p| objs[p.o][p.k].st.tc != 0.0).count();
-        if n_sp > 0 {
-            plan.qw = plan.qw.max(grid / n_sp as f64);
-        }
-        if n_c > 0 {
-            plan.qc = plan.qc.max(grid / n_c as f64);
-        }
-        for p in line {
-            plan.touched[p.o] = true;
-            let g = &objs[p.o][p.k];
-            let starts = !g.removed && !(p.k > 0 && !objs[p.o][p.k - 1].removed && !g.fresh);
-            if starts && !super::planted("exact_places") {
-                plan.shift[p.o][p.k] = ((p.along / grid).round() * grid - p.along) / p.n;
-            }
-        }
-    }
-    if super::planted("exact_spacing") {
-        (plan.qw, plan.qc) = (0.0, 0.0);
-    }
-    Ok(plan)
 }
 
 /// Decodes all content streams of a page into instructions.
@@ -1063,4 +1123,14 @@ pub fn decode(doc: &Document, page: lopdf::ObjectId) -> Result<Vec<Operation>, U
         }
         Err(_) => unsure("page instructions that cannot be read"),
     }
+}
+
+/// A letter goes when the box covers more than a tenth of its width and a fifth of its height: nothing beside the
+/// word is taken with it.
+pub(super) fn covers_enough(a: &Rect, b: &Rect) -> bool {
+    let ox = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0);
+    let oy = (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
+    let (wa, ha) = (a[2] - a[0], a[3] - a[1]);
+    let x_ok = if wa < 1e-6 { a[0] >= b[0] && a[0] <= b[2] } else { ox > 0.1 * wa };
+    x_ok && oy > 0.2 * ha.max(1e-9)
 }

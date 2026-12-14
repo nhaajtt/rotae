@@ -159,6 +159,15 @@ impl Font {
         }
     }
 
+    /// The width of the space of the font in thousandths (0 when it has none or the codes are not letters).
+    pub fn space_width(&self) -> f64 {
+        if self.two_byte {
+            0.0
+        } else {
+            self.width(32).unwrap_or(0.0)
+        }
+    }
+
     /// The advance of a code in thousandths of the font size, or None when it is not known exactly.
     pub fn width(&self, code: u32) -> Option<f64> {
         if let Some(w) = self.widths.get(&code) {

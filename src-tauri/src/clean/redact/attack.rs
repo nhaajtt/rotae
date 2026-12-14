@@ -1,18 +1,36 @@
-//! An attacker of its own. It knows how the tool works, the widths of the font and a list of 600 words, but not the
-//! key, and it reads only the copy (the instructions and the cover drawn last). For every word of the list it
-//! makes the page the way the original would look with that word under the box, lets the tool cover it with all
-//! secret shifts set to numbers of the attacker's choice, and keeps the word when some choice inside the allowed
-//! range makes its copy equal to the copy it holds (equal numbers for equal covered text, because the tool draws
-//! one set of shifts for one covered text). A word that cannot be told apart from the true one stays on the list.
+//! The attacker of a method without a secret. It knows how the tool works, the widths of the font and a list of 600
+//! words. For every surrounding it makes the original with each word (the same line breaks; justified lines with
+//! their own stretch, as TeX does), redacts it and compares the copies, byte for byte, the whole file and not only the
+//! instructions. All copies of the words that fit must be equal. Where an original cannot exist because the word does
+//! not fit the line, the word is left out, counted and printed.
+//!
+//! A second attacker reads only the instructions of the copy it holds, and asks of every word on the list whether the
+//! copy made with it is the one it holds: the answer must be "every word that fits".
 
 use super::std14;
 use super::tests::{engine, frac, hw, words, H, W};
-use super::{redact, Kind, Request, CLASSES, FAULT, FORCE, NO_COMPARE, NO_VERIFY};
+use super::{redact, Kind, Request, FAULT, NO_COMPARE, NO_VERIFY};
 use lopdf::content::Content;
 use lopdf::{dictionary, Dictionary, Document, Object, Stream};
 
 /// The size of the type in all surroundings but the ones that say otherwise.
 pub(super) const FS: f64 = 12.0;
+
+thread_local!(static BAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// An original line must stand between the margins of the page (72 and 540 points).
+fn inside(a: f64, b: f64) {
+    if a < 71.99 || b > 540.01 {
+        BAD.with(|v| v.set(true));
+    }
+}
+
+/// Glue of a justified line must not be tighter than four fifths of a space.
+fn glue_ok(g: f64) {
+    if g < 0.8 * hw(" ", FS) {
+        BAD.with(|v| v.set(true));
+    }
+}
 
 /// The original page(s) with the word under the boxes (user space: x0, y0, x1, y1).
 pub(super) struct Spec {
@@ -23,11 +41,7 @@ pub(super) struct Spec {
 
 pub(super) struct Surr {
     pub name: &'static str,
-    /// Type size of the covered word in points: "near" is within a quarter of it.
-    pub size: f64,
     pub spec: fn(&str) -> Spec,
-    /// Width of the covered word in points.
-    pub width: fn(&str) -> f64,
 }
 
 #[derive(Clone, Copy)]
@@ -68,6 +82,7 @@ fn left(e: Enc, toks: &[&str], w: &str, x: f64, y: f64, size: f64) -> Ln {
         }
         cx += hw(wd, size) + hw(" ", size);
     }
+    inside(x, cx - hw(" ", size));
     Ln { c: format!("BT /F1 {size} Tf {x} {y} Td {} Tj ET\n", e.s(&ws.join(" "))), at, y }
 }
 
@@ -88,6 +103,7 @@ fn tex(toks: &[&str], w: &str, x: f64, y: f64, width: f64) -> Ln {
     let ws = put(toks, w);
     let tot: f64 = ws.iter().map(|t| hw(t, FS)).sum();
     let glue = (width - tot) / (ws.len() - 1) as f64;
+    glue_ok(glue);
     let k = glue / FS * 1000.0;
     let (mut cx, mut at, mut arr) = (x, vec![], String::new());
     for (i, (t, wd)) in toks.iter().zip(&ws).enumerate() {
@@ -108,6 +124,7 @@ fn twj(toks: &[&str], w: &str, x: f64, y: f64, width: f64) -> Ln {
     let ws = put(toks, w);
     let joined = ws.join(" ");
     let tw = (width - hw(&joined, FS)) / (ws.len() - 1) as f64;
+    glue_ok(sp() + tw);
     let (mut cx, mut at) = (x, vec![]);
     for (t, wd) in toks.iter().zip(&ws) {
         if *t == "@" {
@@ -115,7 +132,27 @@ fn twj(toks: &[&str], w: &str, x: f64, y: f64, width: f64) -> Ln {
         }
         cx += hw(wd, FS) + sp() + tw;
     }
-    Ln { c: format!("BT /F1 {FS} Tf {x} {y} Td {tw:.4} Tw ({joined}) Tj ET\n"), at, y }
+    Ln { c: format!("BT /F1 {FS} Tf {x} {y} Td {tw:.4} Tw ({joined}) Tj 0 Tw ET\n"), at, y }
+}
+
+/// Justified with the letter spacing `Tc`.
+fn tcj(toks: &[&str], w: &str, x: f64, y: f64, width: f64) -> Ln {
+    let ws = put(toks, w);
+    let joined = ws.join(" ");
+    let n = joined.chars().count();
+    let tc = (width - hw(&joined, FS)) / (n - 1) as f64;
+    if tc < -0.02 * FS {
+        BAD.with(|v| v.set(true));
+    }
+    let (mut cx, mut at) = (x, vec![]);
+    for (t, wd) in toks.iter().zip(&ws) {
+        let k = wd.chars().count() as f64;
+        if *t == "@" {
+            at.push((cx, cx + hw(wd, FS) + (k - 1.0) * tc));
+        }
+        cx += hw(wd, FS) + k * tc + sp() + tc;
+    }
+    Ln { c: format!("BT /F1 {FS} Tf {x} {y} Td {tc:.4} Tc ({joined}) Tj 0 Tc ET\n"), at, y }
 }
 
 /// Every word has its own `Tm`, the line is justified.
@@ -123,6 +160,7 @@ fn wbw(toks: &[&str], w: &str, x: f64, y: f64, width: f64) -> Ln {
     let ws = put(toks, w);
     let tot: f64 = ws.iter().map(|t| hw(t, FS)).sum();
     let glue = (width - tot) / (ws.len() - 1) as f64;
+    glue_ok(glue);
     let (mut cx, mut at, mut c) = (x, vec![], String::new());
     for (t, wd) in toks.iter().zip(&ws) {
         if *t == "@" {
@@ -207,6 +245,7 @@ fn s_plain(w: &str) -> Spec {
 
 fn s_centred(w: &str) -> Spec {
     let x = 306.0 - (hw(PRE, FS) + hw(w, FS) + 36.0 + hw("end", FS)) / 2.0;
+    inside(x, 540.0);
     let (c, xw) = raw_pre(w, x, "(end)");
     let mut s = one(vec![], fills(4, 540.0), &c);
     s.pages[0].1.push(box_at(xw, hw(w, FS), 700.0));
@@ -222,6 +261,7 @@ fn s_first(w: &str) -> Spec {
 
 fn s_last_centred(w: &str) -> Spec {
     let x = 306.0 - (hw("Alpha", FS) + 36.0 + hw(w, FS)) / 2.0;
+    inside(x, 540.0);
     let c = format!("BT /F1 12 Tf {x} 700 Td [(Alpha) -3000 ({w})] TJ ET\n");
     let mut s = one(vec![], fills(4, 540.0), &c);
     s.pages[0].1.push(box_at(x + hw("Alpha", FS) + 36.0, hw(w, FS), 700.0));
@@ -247,7 +287,13 @@ fn s_cm2(w: &str) -> Spec {
 fn s_table_right(w: &str) -> Spec {
     let mut l = vec![left(Enc(false), &["Name"], "", 72.0, 700.0, FS)];
     l.push(right(&["Alpha", "@"], w, 540.0, 700.0));
-    one(l, fills(4, 540.0), "")
+    let rows: Vec<Ln> = (0..3)
+        .flat_map(|i| {
+            let y = 140.0 - 20.0 * i as f64;
+            [left(Enc(false), &["Dana"], "", 72.0, y, FS), right(&["Alpha", "88"], "", 540.0, y)]
+        })
+        .collect();
+    one(l, rows, "")
 }
 
 fn s_kerned(w: &str) -> Spec {
@@ -274,6 +320,10 @@ const TJ_TOKS: [&str; 8] = ["Alpha", "bravo", "@", "signed", "the", "paper", "on
 
 fn s_tex(w: &str) -> Spec {
     one(vec![tex(&TJ_TOKS, w, 72.0, 700.0, 468.0)], fills(1, 0.0), "")
+}
+
+fn s_tc(w: &str) -> Spec {
+    one(vec![tcj(&TJ_TOKS, w, 72.0, 700.0, 468.0)], fills(0, 0.0), "")
 }
 
 fn s_tw(w: &str) -> Spec {
@@ -396,12 +446,41 @@ fn s_two_byte(w: &str) -> Spec {
     s
 }
 
-fn width12(w: &str) -> f64 {
-    hw(w, FS)
+fn s_two_centred_same(w: &str) -> Spec {
+    let ls = vec![centred(&["Alpha", "@", "end"], w, 306.0, 700.0), centred(&["Alpha", "@", "end"], w, 306.0, 676.0), centred(&["Alpha", "@", "end"], w, 306.0, 652.0)];
+    one(ls, fills(4, 540.0), "")
+}
+
+/// A covered word alone on its line at a place that nothing else on the page shares.
+fn s_alone(w: &str) -> Spec {
+    one(vec![left(Enc(false), &["@"], w, 213.0, 700.0, FS)], fills(0, 0.0), "")
+}
+
+/// A line whose alignment cannot be told: it starts and ends where nothing else does, and is not centred.
+fn s_unknown(w: &str) -> Spec {
+    one(vec![left(Enc(false), &["Alpha", "@", "end"], w, 213.0, 700.0, FS)], fills(0, 0.0), "")
+}
+
+/// A line that is not at the start of any other line, in a column that others share: the covered text is the middle one.
+fn s_columns_three(w: &str) -> Spec {
+    let mut c = String::new();
+    let mut bx = vec![];
+    let rows = [("Name", "City", "Sum"), ("@", "Rome", "120"), ("Dana", "Oslo", "88"), ("Mira", "Bern", "17")];
+    for (i, (a, b, d)) in rows.iter().enumerate() {
+        let y = 720.0 - 22.0 * i as f64;
+        let name = if *a == "@" { w } else { a };
+        c += &format!("BT /F1 12 Tf 80 {y} Td ({name}) Tj ET\nBT /F1 12 Tf 240 {y} Td ({b}) Tj ET\nBT /F1 12 Tf 400 {y} Td ({d}) Tj ET\n");
+        if *a == "@" {
+            bx.push(box_at(80.0, hw(w, FS), y));
+        }
+    }
+    let mut s = one(vec![], fills(0, 0.0), &c);
+    s.pages[0].1.extend(bx);
+    s
 }
 
 pub(super) fn surroundings() -> Vec<Surr> {
-    let t = |name, spec: fn(&str) -> Spec| Surr { name, size: FS, spec, width: width12 };
+    let t = |name, spec: fn(&str) -> Spec| Surr { name, spec };
     vec![
         t("plain, spaces between words", s_plain),
         t("centred", s_centred),
@@ -415,6 +494,7 @@ pub(super) fn surroundings() -> Vec<Surr> {
         t("letter by letter (Tm each)", s_letters),
         t("TeX-justified", s_tex),
         t("Tw-justified", s_tw),
+        t("Tc-justified", s_tc),
         t("word by word", s_wbw),
         t("same word in twenty lines", s_twenty_places),
         t("same word twice in one line", s_twice),
@@ -428,6 +508,10 @@ pub(super) fn surroundings() -> Vec<Surr> {
         t("rotated page", s_rotated),
         t("turned cm", s_turned),
         t("two-byte codes", s_two_byte),
+        t("the same word on three centred lines", s_two_centred_same),
+        t("a covered word alone, place nothing else shares", s_alone),
+        t("alignment that cannot be told", s_unknown),
+        t("table with three columns", s_columns_three),
     ]
 }
 
@@ -472,14 +556,6 @@ pub(super) fn toks(pdf: &[u8]) -> Vec<Tok> {
     out
 }
 
-fn same_shape(a: &[Tok], b: &[Tok]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| matches!((x, y), (Tok::Num(_), Tok::Num(_))) || x == y)
-}
-
-fn nums(t: &[Tok]) -> Vec<f64> {
-    t.iter().filter_map(|x| if let Tok::Num(v) = x { Some(*v) } else { None }).collect()
-}
-
 fn shown(rot: Option<i64>, b: &[f64; 4]) -> [f64; 4] {
     let (x0, y0, x1, y1) = (b[0], b[1], b[2], b[3]);
     match rot {
@@ -496,7 +572,7 @@ fn shown(rot: Option<i64>, b: &[f64; 4]) -> [f64; 4] {
 }
 
 fn requests(s: &Spec) -> Vec<Request> {
-    s.pages.iter().enumerate().map(|(i, (_, bx))| Request { page: i, rects: bx.iter().map(|b| shown(s.rotate, b)).collect() }).collect()
+    s.pages.iter().enumerate().map(|(i, (_, bx))| Request { page: i, rects: bx.iter().map(|b| shown(s.rotate, b)).collect(), whole_lines: WHOLE.with(|w| w.get()) }).collect()
 }
 
 fn build_spec(s: &Spec) -> Vec<u8> {
@@ -531,104 +607,41 @@ fn build_spec(s: &Spec) -> Vec<u8> {
     out
 }
 
-/// The copy of a page with the shifts forced (none: the real key). None when a page became a picture.
-fn run(spec: &Spec, force: Option<Vec<f64>>) -> Option<(Vec<Tok>, usize)> {
-    FORCE.with(|f| *f.borrow_mut() = force);
-    let o = redact(&build_spec(spec), &requests(spec));
-    FORCE.with(|f| *f.borrow_mut() = None);
-    let o = o.unwrap_or_else(|e| panic!("{e}"));
+/// The copy of a page, as the instructions of every page. None when a page became a picture.
+fn run(spec: &Spec) -> Option<Vec<Tok>> {
+    let o = redact(&build_spec(spec), &requests(spec)).unwrap_or_else(|e| panic!("{e}"));
     if o.pages.iter().any(|p| matches!(p.kind, Kind::Picture { .. })) {
         return None;
     }
-    Some((toks(&o.pdf), CLASSES.with(|c| c.get())))
+    Some(toks(&o.pdf))
 }
 
-const TOL: f64 = 0.03;
-
-fn max_abs(v: &[f64]) -> f64 {
-    v.iter().fold(0.0, |a, b| a.max(b.abs()))
-}
-
-/// Least squares with every number kept between -1 and 1 (coordinate by coordinate).
-fn solve(cols: &[Vec<f64>], d: &[f64]) -> Vec<f64> {
-    let mut p = vec![0.0; cols.len()];
-    for _ in 0..400 {
-        for j in 0..cols.len() {
-            let (mut num, mut den) = (0.0, 0.0);
-            for i in 0..d.len() {
-                let rest: f64 = cols.iter().zip(&p).map(|(c, pk)| c[i] * pk).sum::<f64>() - cols[j][i] * p[j];
-                num += cols[j][i] * (d[i] - rest);
-                den += cols[j][i] * cols[j][i];
-            }
-            if den > 1e-12 {
-                p[j] = (num / den).clamp(-1.0, 1.0);
-            }
-        }
-    }
-    p
-}
-
-/// Can some choice of the shifts, inside their range, turn the page made with `c` into the copy the attacker holds?
-fn fits(s: &Surr, obs: &[Tok], c: &str) -> bool {
-    let spec = (s.spec)(c);
-    let Some((p0, k)) = run(&spec, Some(vec![])) else { return false };
-    if !same_shape(obs, &p0) {
-        return false;
-    }
-    let (o, q) = (nums(obs), nums(&p0));
-    let d: Vec<f64> = o.iter().zip(&q).map(|(a, b)| a - b).collect();
-    let m = 3 * k;
-    if max_abs(&d) <= TOL {
-        return true;
-    }
-    if m == 0 || max_abs(&d) > 3.0 * s.size * k as f64 {
-        return false;
-    }
-    let cols: Vec<Vec<f64>> = (0..m)
-        .map(|j| {
-            let mut f = vec![0.0; m];
-            f[j] = 1.0;
-            let (pj, _) = run(&spec, Some(f)).expect("a page that stays text");
-            nums(&pj).iter().zip(&q).map(|(a, b)| a - b).collect()
-        })
-        .collect();
-    let mut p = solve(&cols, &d);
-    for _ in 0..4 {
-        let Some((pr, _)) = run(&spec, Some(p.clone())) else { return false };
-        if !same_shape(obs, &pr) {
-            return false;
-        }
-        let r: Vec<f64> = o.iter().zip(nums(&pr)).map(|(a, b)| a - b).collect();
-        if max_abs(&r) <= TOL {
-            return true;
-        }
-        let dp = solve(&cols, &r);
-        for (a, b) in p.iter_mut().zip(dp) {
-            *a = (*a + b).clamp(-1.0, 1.0);
-        }
-    }
-    false
+fn spec_if_fits(s: &Surr, w: &str) -> Option<Spec> {
+    BAD.with(|v| v.set(false));
+    let spec = (s.spec)(w);
+    (!BAD.with(|v| v.get())).then_some(spec)
 }
 
 pub(super) struct Row {
     pub name: &'static str,
+    /// Words whose original exists.
+    pub cands: usize,
+    /// Of those, the words whose copy is the one the attacker holds.
     pub fit: usize,
-    pub near: usize,
     pub true_in: bool,
     pub picture: bool,
 }
 
+/// The attacker that reads only the copy of the word `truth`, and asks which words of the list could be under it.
 pub(super) fn attack(s: &Surr, list: &[String], truth: &str) -> Row {
     NO_VERIFY.with(|v| v.set(true));
     NO_COMPARE.with(|v| v.set(true));
-    let obs = run(&(s.spec)(truth), None);
-    let row = match obs {
-        None => Row { name: s.name, fit: list.len(), near: list.len(), true_in: true, picture: true },
-        Some((obs, _)) => {
-            let t = (s.width)(truth);
-            let near = list.iter().filter(|c| ((s.width)(c) - t).abs() <= 0.25 * s.size).count();
-            let fit = list.iter().filter(|c| fits(s, &obs, c)).count();
-            Row { name: s.name, fit, near, true_in: fits(s, &obs, truth), picture: false }
+    let row = match spec_if_fits(s, truth).and_then(|sp| run(&sp)) {
+        None => Row { name: s.name, cands: list.len(), fit: list.len(), true_in: true, picture: true },
+        Some(obs) => {
+            let cands: Vec<&String> = list.iter().filter(|c| spec_if_fits(s, c).is_some()).collect();
+            let fit = cands.iter().filter(|c| run(&(s.spec)(c)).as_ref() == Some(&obs)).count();
+            Row { name: s.name, cands: cands.len(), fit, true_in: run(&(s.spec)(truth)).as_ref() == Some(&obs), picture: false }
         }
     };
     NO_VERIFY.with(|v| v.set(false));
@@ -636,74 +649,200 @@ pub(super) fn attack(s: &Surr, list: &[String], truth: &str) -> Row {
     row
 }
 
-pub(super) fn line(r: &Row, n: usize) -> String {
-    let tag = FAULT.with(|f| f.get());
-    format!(
-        "{}\t{}\t{}\t{}\t{}{}",
-        r.name,
-        r.fit,
-        r.near,
-        if r.true_in { "yes" } else { "NO" },
-        if r.picture { "picture" } else { "text" },
-        if tag.is_empty() { String::new() } else { format!("\t(fault {tag}, of {n})") }
-    )
-}
-
-fn record(r: &Row, n: usize) {
-    let l = line(r, n);
+fn record_to(file: &str, l: &str) {
     println!("{l}");
     if let Ok(dir) = std::env::var("ATTACK_OUT") {
         use std::io::Write;
         let tag = std::env::var("ATTACK_TAG").unwrap_or_else(|_| "run".into());
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{dir}/attack-{tag}.tsv")) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{dir}/{file}-{tag}.tsv")) {
             let _ = writeln!(f, "{l}");
         }
     }
 }
 
-/// The aim: the copy is no more telling than a window of a quarter of an em round the true width, and the true
-/// word is always on the list.
-const AIM: bool = false;
+// ---- the equality test: the strongest attacker there is for a method without a secret ----
 
-fn check(name: &str) {
-    let s = surroundings().into_iter().find(|s| s.name == name).unwrap();
-    let all = words();
-    let r = attack(&s, &all, &all[17]);
-    record(&r, all.len());
-    assert!(r.true_in, "{}: the attack lost the true word, so it is broken", r.name);
-    if AIM && !r.picture {
-        assert!(r.fit * 10 >= r.near * 8, "{}: only {} words fit, {} lie within a quarter of an em of the true width", r.name, r.fit, r.near);
+pub(super) struct Eq {
+    pub name: &'static str,
+    /// Originals that could be made (the word fits the line).
+    pub fit: usize,
+    /// Words left out because no original exists with them.
+    pub left_out: usize,
+    /// Copies equal to the first copy, byte for byte (the first counts).
+    pub equal: usize,
+    pub pictures: usize,
+    /// Lines that were covered whole, over all copies.
+    pub whole: usize,
+}
+
+/// Makes the original of the surrounding with each word, redacts it and compares the whole files byte for byte.
+pub(super) fn equality(s: &Surr, list: &[String]) -> Eq {
+    NO_VERIFY.with(|v| v.set(true));
+    NO_COMPARE.with(|v| v.set(true));
+    let mut e = Eq { name: s.name, fit: 0, left_out: 0, equal: 0, pictures: 0, whole: 0 };
+    let mut first: Option<Vec<u8>> = None;
+    for w in list {
+        let Some(spec) = spec_if_fits(s, w) else {
+            e.left_out += 1;
+            continue;
+        };
+        e.fit += 1;
+        let o = redact(&build_spec(&spec), &requests(&spec)).unwrap_or_else(|er| panic!("{er}"));
+        for p in &o.pages {
+            match &p.kind {
+                Kind::Picture { .. } => e.pictures += 1,
+                Kind::Text { lines_covered_whole, .. } => e.whole += lines_covered_whole,
+            }
+        }
+        match &first {
+            None => {
+                first = Some(o.pdf);
+                e.equal = 1;
+            }
+            Some(f) => {
+                e.equal += usize::from(*f == o.pdf);
+                if *f != o.pdf && std::env::var("ATTACK_DEBUG").is_ok() {
+                    println!("  differs: {w} ({:.2} pt wide)", hw(w, FS));
+                    let show = |p: &[u8]| {
+                        let d = Document::load_mem(p).unwrap();
+                        let id = *d.get_pages().values().next().unwrap();
+                        String::from_utf8_lossy(&d.get_page_content(id)).replace("\n", " ")
+                    };
+                    println!("    first: {}\n    this:  {}", show(f), show(&o.pdf));
+                }
+            }
+        }
     }
+    NO_VERIFY.with(|v| v.set(false));
+    NO_COMPARE.with(|v| v.set(false));
+    e
 }
 
-macro_rules! attack_tests {
-    ($($f:ident: $n:expr),* $(,)?) => { $( #[test] fn $f() { check($n); } )* };
+pub(super) fn eq_line(e: &Eq) -> String {
+    let tag = FAULT.with(|f| f.get());
+    format!(
+        "{}\t{} of {} equal\t{} left out\t{} pictures\t{} lines covered whole{}",
+        e.name,
+        e.equal,
+        e.fit,
+        e.left_out,
+        e.pictures,
+        e.whole,
+        if tag.is_empty() { String::new() } else { format!("\t(fault {tag})") }
+    )
 }
 
-attack_tests! {
-    t_plain: "plain, spaces between words",
-    t_centred: "centred",
-    t_run_first: "covered run first",
-    t_run_last_centred: "covered run last, centred",
-    t_two_runs: "two covered runs",
-    t_cm_two: "inside q cm with a scale of two",
-    t_table_right: "table cell right-aligned",
-    t_kerned: "kerned TJ",
-    t_sizes_in_line: "a line with two sizes",
-    t_letter_by_letter: "letter by letter (Tm each)",
-    t_tex_justified: "TeX-justified",
-    t_tw_justified: "Tw-justified",
-    t_word_by_word: "word by word",
-    t_twenty_lines: "same word in twenty lines",
-    t_twice: "same word twice in one line",
-    t_thrice: "same word three times in one line",
-    t_twenty_justified: "twenty lines justified",
-    t_underlined: "underlined",
-    t_framed: "framed",
-    t_table_column: "table column",
-    t_two_pages: "two pages",
-    t_two_sizes: "two sizes",
-    t_rotated: "rotated page",
-    t_turned: "turned cm",
-    t_two_byte: "two-byte codes",
+/// Forty words that span the widths: the ordinary test. The 600 are `#[ignore]` and run in the gate and in CI.
+fn words40() -> Vec<String> {
+    let mut v = words();
+    v.sort_by(|a, b| hw(a, FS).partial_cmp(&hw(b, FS)).unwrap_or(std::cmp::Ordering::Equal));
+    let n = v.len();
+    (0..40).map(|i| v[i * (n - 1) / 39].clone()).collect()
 }
+
+/// How many lines a surrounding is meant to cover whole for each word (the alignment of that line is unknowable).
+fn meant_whole(name: &str) -> usize {
+    usize::from(name == "alignment that cannot be told")
+}
+
+fn all_equal(list: &[String]) {
+    let mut bad = Vec::new();
+    for s in surroundings() {
+        let e = equality(&s, list);
+        record_to("equal", &eq_line(&e));
+        if e.equal != e.fit || e.pictures != 0 || e.whole != meant_whole(s.name) * e.fit || e.fit == 0 {
+            bad.push(eq_line(&e));
+        }
+    }
+    assert!(bad.is_empty(), "copies differ or pages changed kind:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn copies_are_equal_byte_for_byte_with_forty_words() {
+    all_equal(&words40());
+}
+
+#[test]
+#[ignore]
+fn copies_are_equal_byte_for_byte_with_600_words() {
+    all_equal(&words());
+}
+
+fn find(name: &str) -> Surr {
+    surroundings().into_iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no surrounding {name}"))
+}
+
+#[test]
+fn the_attack_that_reads_only_the_copy_finds_every_word_that_fits() {
+    let all = words40();
+    let mut bad = Vec::new();
+    for s in surroundings() {
+        let r = attack(&s, &all, &all[17]);
+        let l = format!("{}\t{} of {} words fit\t{}", r.name, r.fit, r.cands, if r.picture { "picture" } else { "text" });
+        record_to("attack", &l);
+        if !r.true_in || r.fit != r.cands || r.picture {
+            bad.push(l);
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A planted fault in the code must be seen by the equality test: some copies are no longer equal to the first.
+fn seen(name: &str, fault: &'static str) {
+    FAULT.with(|f| f.set(fault));
+    let e = equality(&find(name), &words40());
+    let line = eq_line(&e);
+    FAULT.with(|f| f.set(""));
+    record_to("planted", &line);
+    assert!(e.equal < e.fit, "planted fault {fault} in {name}: still {} of {} copies equal", e.equal, e.fit);
+}
+
+#[test]
+fn a_cover_as_long_as_the_word_is_seen() {
+    seen("plain, spaces between words", "cover_word_width");
+}
+
+#[test]
+fn a_cover_drawn_from_the_asked_box_is_seen() {
+    seen("plain, spaces between words", "cover_from_box");
+}
+
+#[test]
+fn the_old_start_kept_on_a_centred_line_is_seen() {
+    seen("centred", "old_start_centred");
+}
+
+#[test]
+fn the_old_spaces_are_seen() {
+    seen("TeX-justified", "exact_spaces");
+    seen("Tw-justified", "exact_spaces");
+}
+
+#[test]
+fn the_old_letter_spacing_is_seen() {
+    seen("Tc-justified", "exact_tc");
+}
+
+#[test]
+fn the_old_end_of_an_underline_is_seen() {
+    seen("underlined", "exact_underline");
+}
+
+#[test]
+fn an_alignment_taken_from_a_line_with_the_same_covered_word_is_seen() {
+    seen("the same word on three centred lines", "anchor_same_text");
+}
+
+#[test]
+fn whole_lines_leave_nothing_to_measure() {
+    WHOLE.with(|w| w.set(true));
+    let all = words40();
+    for name in ["plain, spaces between words", "centred", "TeX-justified", "table cell right-aligned", "Tc-justified", "same word twice in one line"] {
+        let e = equality(&find(name), &all);
+        record_to("equal", &format!("whole lines: {}", eq_line(&e)));
+        assert!(e.equal == e.fit && e.pictures == 0, "{name}: {} of {} copies equal", e.equal, e.fit);
+    }
+    WHOLE.with(|w| w.set(false));
+}
+
+thread_local!(static WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
