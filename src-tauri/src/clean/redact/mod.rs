@@ -179,6 +179,24 @@ fn annots_clear(doc: &Document, pid: ObjectId, boxes: &[Rect]) -> Result<(), Str
     Ok(())
 }
 
+/// Grid of the boxes, in points of the page as shown.
+const BOX_GRID: f64 = 3.0;
+/// Every box reaches at least this far beyond what was drawn for it.
+const BOX_MARGIN: f64 = 1.5;
+
+/// A box made by the reader or the rules hugs the word, and its numbers stand in the file (the cover). So each box
+/// grows outward to a grid of the page: two words that end in the same cell get the same box.
+fn snap_box(sw: f64, sh: f64, b: &[f64; 4]) -> [f64; 4] {
+    if !b.iter().all(|v| v.is_finite()) || sw <= 0.0 || sh <= 0.0 || planted("exact_box") {
+        return *b;
+    }
+    let lo = |v: f64, size: f64| (((v * size - BOX_MARGIN) / BOX_GRID).floor() * BOX_GRID).max(0.0) / size;
+    let hi = |v: f64, size: f64| (((v * size + BOX_MARGIN) / BOX_GRID).ceil() * BOX_GRID).min(size) / size;
+    let (x0, y0) = (lo(b[0], sw), lo(b[1], sh));
+    let (x1, y1) = (hi(b[0] + b[2], sw), hi(b[1] + b[3], sh));
+    [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)]
+}
+
 /// Rewrites the instructions of one page and draws the cover last, outside every `q`, clip and transformation of
 /// the page. Err is the reason the page cannot be handled surely.
 fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect]) -> Result<(usize, usize), String> {
@@ -191,7 +209,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect]) -> Result<(usize,
             Err(_) => empty(),
         };
         let mut w = Walker::new(doc, boxes, true);
-        let new_ops = w.walk(ops, &res, ID as Mat).map_err(|e| e.0)?;
+        let new_ops = w.run(ops, &res, ID as Mat).map_err(|e| e.0)?;
         (new_ops, w.stats, w.open_q)
     };
     use lopdf::content::Operation as Op;
@@ -269,11 +287,11 @@ fn text_left(copy: &[u8], index: usize, boxes: &[Rect]) -> Result<bool> {
     use pdfium_render::prelude::*;
     let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(copy, None).map_err(|e| anyhow!("can't open the copy: {e}"))?;
     let page = doc.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
-    let t = page.text().map_err(|e| anyhow!("{e}"))?;
     #[cfg(test)]
     if NO_VERIFY.with(|v| v.get()) {
         return Ok(false);
     }
+    let t = page.text().map_err(|e| anyhow!("{e}"))?;
     for b in boxes {
         let s = t.inside_rect(PdfRect::new_from_values(b[1] as f32, b[0] as f32, b[3] as f32, b[2] as f32));
         if s.chars().any(|c| !c.is_whitespace()) {
@@ -351,6 +369,22 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
     }
     unshare_pages(&mut base)?;
     let pages = base.get_pages();
+    let snapped: Vec<Request> = req
+        .iter()
+        .map(|r| {
+            let geo = pages.get(&(r.page as u32 + 1)).and_then(|&pid| visible_box(&base, pid).zip(rotation(&base, pid)));
+            let rects = match geo {
+                Some((v, rot)) => {
+                    let (w, h) = (v[2] - v[0], v[3] - v[1]);
+                    let (sw, sh) = if rot % 180 == 0 { (w, h) } else { (h, w) };
+                    r.rects.iter().map(|b| snap_box(sw, sh, b)).collect()
+                }
+                None => r.rects.clone(),
+            };
+            Request { page: r.page, rects }
+        })
+        .collect();
+    let req = &snapped[..];
     let mut forced: std::collections::BTreeMap<usize, String> = Default::default();
     let mut looks: std::collections::BTreeMap<usize, (u32, u32, Vec<u8>)> = Default::default();
     for _ in 0..MAX_PASSES {
@@ -389,15 +423,15 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
                 again = true;
                 continue;
             }
+            #[cfg(test)]
+            if NO_COMPARE.with(|v| v.get()) {
+                continue;
+            }
             let before = match looks.get(page) {
                 Some(l) => l,
                 None => looks.entry(*page).or_insert(render_grey(d, *page).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?),
             };
             let after = render_grey(&out, *page).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?;
-            #[cfg(test)]
-            if NO_COMPARE.with(|v| v.get()) {
-                continue;
-            }
             if !same_outside(before, &after, fr) {
                 forced.insert(*page, "the page did not look the same outside the boxes after cutting, so it is a picture".into());
                 again = true;

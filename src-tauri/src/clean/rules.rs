@@ -517,15 +517,15 @@ pub fn find_read(t: &str) -> Vec<(Hit, bool)> {
     out
 }
 
-/// A card-shaped number with a word like "part" or "order" in front of it and no word that names a card: a part
-/// or order number is as likely as a card, so the window says "looks like" instead of stating it.
+/// A card-shaped or citizen-number-shaped number (found by its shape alone) with a word like "part", "order" or
+/// "invoice" in front of it and no word that names a card: a part or order number is as likely as a card, so the window says "looks like" instead of stating it.
 fn part_number_near(t: &str, h: &Hit) -> bool {
-    if h.kind != "payment card number" {
+    if !matches!(h.kind, "payment card number" | "citizen identity number (Vietnam)") {
         return false;
     }
     let from = t[..h.range.start].char_indices().rev().nth(23).map_or(0, |(i, _)| i);
     let before = fold_marks(&t[from..h.range.start]);
-    const PART: &[&str] = &["part", "order", "serial", "sku", "item", "model", "tracking", "p/n", "ma hang", "ma don", "so seri", "ma san pham", "ma vach"];
+    const PART: &[&str] = &["part", "order", "serial", "sku", "item", "model", "tracking", "invoice", "hoa don", "p/n", "ma hang", "ma don", "so seri", "ma san pham", "ma vach"];
     const CARD: &[&str] = &["card", "visa", "master", "amex", "credit", "debit", "the tin dung", "so the", "thanh toan", "payment"];
     PART.iter().any(|w| before.contains(w)) && !CARD.iter().any(|w| before.contains(w))
 }
@@ -867,8 +867,13 @@ mod tests {
         ] {
             assert_eq!(looks(t), [("payment card number", false)], "{t}");
         }
+        // a twelve-digit order number that has the shape of a citizen number is not stated as one either
+        assert_eq!(looks("Order 031133829555"), [("citizen identity number (Vietnam)", true)]);
+        assert_eq!(looks("Invoice no 031133829555"), [("citizen identity number (Vietnam)", true)]);
+        assert_eq!(looks("Tracking 031133829555"), [("citizen identity number (Vietnam)", true)]);
+        assert_eq!(looks("CCCD 079203001234"), [("citizen identity number (Vietnam)", false)]);
+        assert_eq!(looks("My ID is 079203001234"), [("citizen identity number (Vietnam)", false)]);
     }
-
     #[test]
     fn one_wrong_letter_from_the_reader_does_not_lose_a_card_number() {
         // 4111 1111 1111 1111 as a reader may write it

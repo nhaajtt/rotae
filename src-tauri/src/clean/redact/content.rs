@@ -88,11 +88,28 @@ pub struct Walker<'a> {
     /// Depth of `q` left open at the end of the instructions walked last.
     pub open_q: usize,
     fonts: HashMap<String, Option<Font>>,
-    patched: HashMap<(usize, usize), f64>,
+    /// First walk: only the letters of every text object are read. Second walk: the objects are written.
+    collect: bool,
+    objs: Vec<Vec<Gl>>,
+    obj_no: usize,
+    plan: Plan,
+}
+
+/// What the whole page decided: which text objects are rewritten, where each piece of text now starts, and the
+/// roundings of `Tw` and `Tc`.
+#[derive(Default)]
+struct Plan {
+    touched: Vec<bool>,
+    shift: Vec<Vec<f64>>,
+    qw: f64,
+    qc: f64,
 }
 
 /// The grid for a covered run: a tenth of the font size, in thousandths.
 const GRID: f64 = 100.0;
+/// Lines and rectangles keep no end within this many points of a box, and ends that stay lie on this grid.
+const EDGE: f64 = 2.5;
+const EDGE_GRID: f64 = 1.2;
 
 /// What a letter was drawn with.
 #[derive(Clone)]
@@ -119,6 +136,8 @@ struct Gl {
     fresh: bool,
     space: bool,
     st: Ts,
+    /// The transformation of the page that stood when the letter was drawn.
+    ctm: Mat,
 }
 
 enum Ev {
@@ -235,26 +254,9 @@ fn apply_state(op: &Operation, gs: &mut Gs) -> Result<bool, Unsure> {
     Ok(true)
 }
 
-#[derive(Default)]
-struct PathAcc {
-    free: usize,
-    curve: bool,
-    b: Option<Rect>,
-}
-
-impl PathAcc {
-    fn add(&mut self, ctm: &Mat, x: f64, y: f64) {
-        let p = bounds_of(ctm, x, y, x, y);
-        self.b = Some(match self.b {
-            None => p,
-            Some(b) => [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[2]), b[3].max(p[3])],
-        });
-    }
-}
-
 impl<'a> Walker<'a> {
     pub fn new(doc: &'a Document, boxes: &'a [Rect], hide_hidden: bool) -> Self {
-        Walker { doc, boxes, hide_hidden, stats: Stats::default(), open_q: 0, fonts: HashMap::new(), patched: HashMap::new() }
+        Walker { doc, boxes, hide_hidden, stats: Stats::default(), open_q: 0, fonts: HashMap::new(), collect: false, objs: Vec::new(), obj_no: 0, plan: Plan::default() }
     }
 
     fn dict_in<'b>(&'b self, res: &'b Dictionary, k: &[u8]) -> Option<&'b Dictionary> {
@@ -292,16 +294,34 @@ impl<'a> Walker<'a> {
         self.fonts.get(&key).and_then(|f| f.as_ref())
     }
 
-    /// Takes the instructions of one page (or form) and returns the instructions without the letters under the boxes.
-    pub fn walk(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
+    /// Takes the instructions of one page and returns the instructions without the letters under the boxes. The page
+    /// is read twice: first all letters of all text objects (so that lines are found over the whole page, whatever
+    /// the objects, `q` and `cm` around them), then written with what the whole page decided.
+    pub fn run(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
+        self.collect = true;
+        self.walk(ops.clone(), res, ctm)?;
+        self.plan = plan_page(&self.objs)?;
+        self.collect = false;
+        self.obj_no = 0;
+        self.stats = Stats::default();
+        self.walk(ops, res, ctm)
+    }
+
+    fn walk(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
         let mut out: Vec<Operation> = Vec::with_capacity(ops.len());
         let mut gs = Gs { ctm, font: None, fs: 0.0, tc: 0.0, tw: 0.0, th: 1.0, rise: 0.0, tr: 0, tl: 0.0, tw_src: None, tc_src: None };
         let mut stack: Vec<Gs> = Vec::new();
-        let mut path = PathAcc::default();
+        let mut pend: Vec<Operation> = Vec::new();
+        let mut clip = false;
         let mut i = 0;
         while i < ops.len() {
             let op = &ops[i];
             let a = &op.operands;
+            if !pend.is_empty()
+                && !matches!(op.operator.as_str(), "m" | "l" | "re" | "c" | "v" | "y" | "h" | "W" | "W*" | "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n")
+            {
+                return unsure("a drawing that is not finished");
+            }
             if matches!(op.operator.as_str(), "Tf" | "Tc" | "Tw" | "Tz" | "TL" | "Ts" | "Tr") {
                 apply_state(op, &mut gs)?;
                 match op.operator.as_str() {
@@ -344,35 +364,17 @@ impl<'a> Walker<'a> {
                         return unsure("a picture inside the instructions");
                     }
                 }
-                "m" | "l" | "re" | "c" | "v" | "y" => {
-                    let need = match op.operator.as_str() {
-                        "m" | "l" => 2,
-                        "re" => 4,
-                        "c" => 6,
-                        _ => 4,
-                    };
-                    let v = nums(op, need).map_err(|_| Unsure("a drawing instruction that cannot be read".into()))?;
-                    if op.operator == "re" {
-                        path.add(&gs.ctm, v[0], v[1]);
-                        path.add(&gs.ctm, v[0] + v[2], v[1] + v[3]);
-                    } else {
-                        if matches!(op.operator.as_str(), "c" | "v" | "y") {
-                            path.curve = true;
-                        }
-                        path.free += 1;
-                        for k in (0..v.len()).step_by(2) {
-                            path.add(&gs.ctm, v[k], v[k + 1]);
-                        }
-                    }
+                "m" | "l" | "re" | "c" | "v" | "y" | "h" | "W" | "W*" => {
+                    clip |= op.operator.starts_with('W');
+                    pend.push(op.clone());
+                    i += 1;
+                    continue;
                 }
                 "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" => {
-                    // straight lines and rectangles may stay under the cover; curves and many points are drawings
-                    let p = std::mem::take(&mut path);
-                    if let Some(b) = p.b {
-                        if (p.curve || p.free > 4) && meets(&b, self.boxes) {
-                            return unsure("a drawing with curves or many points under a box");
-                        }
-                    }
+                    let p = std::mem::take(&mut pend);
+                    let cut = self.cut_path(p, clip, &gs.ctm)?;
+                    clip = false;
+                    out.extend(cut);
                 }
                 "gs" => {
                     let name = a.first().and_then(|o| o.as_name().ok()).unwrap_or(b"");
@@ -403,6 +405,184 @@ impl<'a> Walker<'a> {
             if self.marked_keys(op, res) {
                 return unsure("a note with the text of the page was still left in the instructions");
             }
+        }
+        Ok(out)
+    }
+
+    /// A path that is about to be painted. Straight lines and rectangles that run parallel to the page edges stay, but
+    /// none keeps an end inside a box or within a step of its edge: one wholly inside goes, one with an end inside is
+    /// cut back to the edge, one that reaches through on both sides stays with its ends on a grid (an underline or
+    /// a frame has the width of the word it belongs to). Curves, many points and slanted lines under a box make the
+    /// page "not sure".
+    fn cut_path(&mut self, ops: Vec<Operation>, clip: bool, ctm: &Mat) -> Result<Vec<Operation>, Unsure> {
+        if ops.is_empty() || self.boxes.is_empty() || super::planted("no_cut_paths") {
+            return Ok(ops);
+        }
+        let det = ctm[0] * ctm[3] - ctm[1] * ctm[2];
+        let axis = (ctm[1].abs() < 1e-9 && ctm[2].abs() < 1e-9) || (ctm[0].abs() < 1e-9 && ctm[3].abs() < 1e-9);
+        // subpaths with a kind: 0 = rectangle, 1 = one straight segment, 2 = anything else
+        let mut subs: Vec<(Vec<Operation>, u8)> = Vec::new();
+        for op in ops {
+            match op.operator.as_str() {
+                "re" => subs.push((vec![op], 0)),
+                "m" => subs.push((vec![op], 1)),
+                "l" => match subs.last_mut() {
+                    Some(l) if l.1 == 1 && l.0.len() == 1 => l.0.push(op),
+                    Some(l) => {
+                        l.0.push(op);
+                        l.1 = 2
+                    }
+                    None => return unsure("a drawing that cannot be read"),
+                },
+                "h" | "W" | "W*" => match subs.last_mut() {
+                    Some(l) => l.0.push(op),
+                    None => return unsure("a drawing that cannot be read"),
+                },
+                _ => match subs.last_mut() {
+                    Some(l) => {
+                        l.0.push(op);
+                        l.1 = 2
+                    }
+                    None => return unsure("a drawing that cannot be read"),
+                },
+            }
+        }
+        let near: Vec<Rect> = self.boxes.iter().map(|x| [x[0] - EDGE, x[1] - EDGE, x[2] + EDGE, x[3] + EDGE]).collect();
+        let mut out = Vec::new();
+        for (sub, kind) in subs {
+            let mut pts: Vec<(f64, f64)> = Vec::new();
+            for o in sub.iter() {
+                match o.operator.as_str() {
+                    "re" | "m" | "l" if kind < 2 => {
+                        let n = if o.operator == "re" { 4 } else { 2 };
+                        let Ok(x) = nums(o, n) else { return unsure("a drawing instruction that cannot be read") };
+                        pts.push((x[0], x[1]));
+                        if n == 4 {
+                            pts.push((x[0] + x[2], x[1] + x[3]));
+                        }
+                    }
+                    _ => {
+                        for c in o.operands.chunks(2) {
+                            if let [x, y] = c {
+                                if let (Some(x), Some(y)) = (num(x), num(y)) {
+                                    pts.push((x, y));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if pts.iter().any(|p| !(p.0.is_finite() && p.1.is_finite())) {
+                return unsure("a drawing instruction that cannot be read");
+            }
+            let mut b: Option<Rect> = None;
+            for &(x, y) in &pts {
+                let q = bounds_of(ctm, x, y, x, y);
+                b = Some(match b {
+                    None => q,
+                    Some(o) => [o[0].min(q[0]), o[1].min(q[1]), o[2].max(q[2]), o[3].max(q[3])],
+                });
+            }
+            let Some(mut b) = b else {
+                out.extend(sub);
+                continue;
+            };
+            if !meets(&b, &near) {
+                out.extend(sub);
+                continue;
+            }
+            if kind == 2 {
+                return unsure("a drawing with curves or many points under a box");
+            }
+            if !axis || det.abs() < 1e-12 {
+                return unsure("a slanted or squeezed drawing under a box");
+            }
+            if kind == 1 {
+                if sub.iter().filter(|o| o.operator == "l").count() != 1 {
+                    return unsure("a drawing that cannot be read");
+                }
+                let (p, q) = (bounds_of(ctm, pts[0].0, pts[0].1, pts[0].0, pts[0].1), bounds_of(ctm, pts[1].0, pts[1].1, pts[1].0, pts[1].1));
+                if (p[0] - q[0]).abs() > 1e-6 && (p[1] - q[1]).abs() > 1e-6 {
+                    return unsure("a slanted line under a box");
+                }
+            }
+            let (mut dropped, mut changed, mut rx, mut ry) = (false, false, false, false);
+            for e in near.iter() {
+                if !meets(&b, std::slice::from_ref(e)) {
+                    continue;
+                }
+                let inside = b[0] >= e[0] && b[2] <= e[2] && b[1] >= e[1] && b[3] <= e[3];
+                let (tx, ty) = (b[0] <= e[0] && b[2] >= e[2], b[1] <= e[1] && b[3] >= e[3]);
+                if inside {
+                    dropped = true;
+                    break;
+                }
+                if clip && !(tx && ty) {
+                    return unsure("a clip that ends under a box");
+                }
+                if tx || ty {
+                    rx |= tx;
+                    ry |= ty;
+                    continue;
+                }
+                // an end inside: cut back along the long side, then along the other if it still touches
+                let long_x = b[2] - b[0] >= b[3] - b[1];
+                for ax in if long_x { [0usize, 1] } else { [1, 0] } {
+                    if !meets(&b, std::slice::from_ref(e)) {
+                        break;
+                    }
+                    let (lo, hi) = (b[ax], b[ax + 2]);
+                    if lo > e[ax] && lo < e[ax + 2] && hi > e[ax + 2] {
+                        b[ax] = e[ax + 2] + 0.05;
+                        changed = true;
+                    } else if hi < e[ax + 2] && hi > e[ax] && lo < e[ax] {
+                        b[ax + 2] = e[ax] - 0.05;
+                        changed = true;
+                    }
+                }
+                if meets(&b, std::slice::from_ref(e)) {
+                    return unsure("a drawing that could not be cut back from a box");
+                }
+            }
+            if dropped {
+                continue;
+            }
+            if rx || ry {
+                // reaches through: its ends go to a grid so that they do not follow the width of what lay between
+                if super::planted("keep_through") {
+                    out.extend(sub);
+                    continue;
+                }
+                let r = |v: f64| (v / EDGE_GRID).round() * EDGE_GRID;
+                if rx {
+                    (b[0], b[2]) = (r(b[0]), r(b[2]));
+                }
+                if ry {
+                    (b[1], b[3]) = (r(b[1]), r(b[3]));
+                }
+                changed = true;
+            }
+            if !changed {
+                out.extend(sub);
+                continue;
+            }
+            // back to user space (the transformation only scales and moves, or swaps the axes)
+            let inv = |x: f64, y: f64| {
+                let (dx, dy) = (x - ctm[4], y - ctm[5]);
+                ((dx * ctm[3] - dy * ctm[2]) / det, (dy * ctm[0] - dx * ctm[1]) / det)
+            };
+            let (u0, u1) = (inv(b[0], b[1]), inv(b[2], b[3]));
+            let (lx, hx, ly, hy) = (u0.0.min(u1.0), u0.0.max(u1.0), u0.1.min(u1.1), u0.1.max(u1.1));
+            if kind == 0 {
+                out.push(Operation::new("re", vec![Object::Real(lx), Object::Real(ly), Object::Real(hx - lx), Object::Real(hy - ly)]));
+            } else {
+                let (p, q) = (pts[0], pts[1]);
+                let (a0, a1) = if p.0 <= q.0 { (lx, hx) } else { (hx, lx) };
+                let (c0, c1) = if p.1 <= q.1 { (ly, hy) } else { (hy, ly) };
+                out.push(Operation::new("m", vec![Object::Real(a0), Object::Real(c0)]));
+                out.push(Operation::new("l", vec![Object::Real(a1), Object::Real(c1)]));
+            }
+            out.extend(sub.into_iter().filter(|o| !matches!(o.operator.as_str(), "re" | "m" | "l")));
         }
         Ok(out)
     }
@@ -536,7 +716,13 @@ impl<'a> Walker<'a> {
     fn text_object(&mut self, obj: &[Operation], res: &Dictionary, gs: &mut Gs, out: &mut Vec<Operation>) -> Result<(), Unsure> {
         let entry = gs.clone();
         let (ev, gl) = self.simulate(obj, res, gs)?;
-        let touched = gl.iter().any(|g| g.removed);
+        if self.collect {
+            self.objs.push(gl);
+            return Ok(());
+        }
+        let k_obj = self.obj_no;
+        self.obj_no += 1;
+        let touched = self.plan.touched.get(k_obj).copied().unwrap_or(false);
         out.push(Operation::new("BT", vec![]));
         if !touched {
             for op in obj {
@@ -557,23 +743,16 @@ impl<'a> Walker<'a> {
         if gl.iter().any(|g| g.st.th != 1.0) {
             return unsure("text with a horizontal scale on a line with covered letters");
         }
-        // lines, and where the letters after a covered run now start
-        let (lines, mut qw, mut qc) = plan_lines(&gl)?;
+        let (qw, qc) = (self.plan.qw, self.plan.qc);
         // round the spacing that was written before this object, so the exact value stands nowhere in the file
-        for (src, v, q) in [(entry.tw_src, entry.tw, &mut qw), (entry.tc_src, entry.tc, &mut qc)] {
-            if let Some((idx, k)) = src {
-                let qe = q.max(self.patched.get(&(idx, k)).copied().unwrap_or(0.0));
-                if qe > 0.0 {
-                    self.patched.insert((idx, k), qe);
-                    if let Some(slot) = out.get_mut(idx).and_then(|o| o.operands.get_mut(k)) {
-                        *slot = Object::Real(wq(v, qe));
-                    }
+        for (src, v, q) in [(entry.tw_src, entry.tw, qw), (entry.tc_src, entry.tc, qc)] {
+            if let (Some((idx, k)), true) = (src, q > 0.0) {
+                if let Some(slot) = out.get_mut(idx).and_then(|o| o.operands.get_mut(k)) {
+                    *slot = Object::Real(wq(v, q));
                 }
-                *q = qe;
             }
         }
-        let (qw, qc) = (qw, qc);
-        let shift = plan_shift(&gl, &lines, qw, qc);
+        let shift = self.plan.shift[k_obj].clone();
         let mut em: Em = (entry.font.clone(), entry.fs, wq(entry.tc, qc), wq(entry.tw, qw), entry.th, entry.rise, entry.tr, entry.tl);
         let mut tw_src = entry.tw_src;
         let mut tc_src = entry.tc_src;
@@ -766,7 +945,7 @@ impl<'a> Walker<'a> {
                                     }
                                     let st = Ts { font: name.clone(), fs: gs.fs, tc: gs.tc, tw: gs.tw, th: gs.th, rise: gs.rise, tr: gs.tr };
                                     ev.push(Ev::Glyph(gl.len()));
-                                    gl.push(Gl { bytes: ch.to_vec(), removed: hit || hidden, adv, tm, kern: carry, fresh, space, st });
+                                    gl.push(Gl { bytes: ch.to_vec(), removed: hit || hidden, adv, tm, kern: carry, fresh, space, st, ctm: gs.ctm });
                                     fresh = false;
                                     carry = 0.0;
                                     tm = mul(&trans(adv / 1000.0 * gs.fs * gs.th, 0.0), &tm);
@@ -790,107 +969,74 @@ impl<'a> Walker<'a> {
     }
 }
 
-/// Splits the letters of a text object into lines (ranges of letters on one baseline with the same text matrix) and
-/// gives the roundings for `Tw` and `Tc` of the lines with covered letters: the sum over such a line is then
-/// uncertain by at least the grid, so a justified line gives no exact width back.
-type Lines = Vec<(usize, usize)>;
-
-fn plan_lines(gl: &[Gl]) -> Result<(Lines, f64, f64), Unsure> {
-    let mut lines = Vec::new();
-    let (mut qw, mut qc): (f64, f64) = (0.0, 0.0);
-    let mut start = 0;
-    while start < gl.len() {
-        let g0 = &gl[start];
-        let (da, db) = (g0.tm[0], g0.tm[1]);
-        let dn = da * da + db * db;
-        if !(dn.is_finite() && dn > 1e-12) {
-            return unsure("a text matrix that cannot be used");
-        }
-        let mut end = start + 1;
-        while end < gl.len() {
-            let (p, c) = (&gl[end - 1], &gl[end]);
-            let lin = (0..4).all(|k| (p.tm[k] - c.tm[k]).abs() <= 1e-6 * (1.0 + p.tm[k].abs()));
-            let (dx, dy) = (c.tm[4] - p.tm[4], c.tm[5] - p.tm[5]);
-            let off = (dx * -db + dy * da) / dn;
-            if !lin || off.abs() > 0.05 * c.st.fs.abs() {
-                break;
+/// Reads all letters of the page and decides, for every line that has a covered letter, where each piece of visible
+/// text on it starts. A line is the letters on one baseline in one direction, whatever text object, `q` or `cm` they
+/// stand in (cells of a table on one baseline are one line). Every visible piece of such a line starts on a grid
+/// fixed to the page, a tenth of the biggest font size on the line, each rounded from its own true place and not
+/// from the piece before it: so no start, no gap and no end follows from the width of what was covered, except to
+/// within a step of the grid. `Tw` and `Tc` of such lines are rounded so that their sum is uncertain by the grid.
+fn plan_page(objs: &[Vec<Gl>]) -> Result<Plan, Unsure> {
+    struct P {
+        o: usize,
+        k: usize,
+        ang: i64,
+        perp: f64,
+        along: f64,
+        n: f64,
+        fsp: f64,
+    }
+    let mut v: Vec<P> = Vec::new();
+    for (o, gl) in objs.iter().enumerate() {
+        for (k, g) in gl.iter().enumerate() {
+            let m = mul(&g.tm, &g.ctm);
+            let n = m[0].hypot(m[1]);
+            if !(n.is_finite() && n > 1e-9) {
+                return unsure("a text matrix that cannot be used");
             }
-            end += 1;
-        }
-        let line = &gl[start..end];
-        if line.iter().any(|g| g.removed) {
-            let fs = line.iter().map(|g| g.st.fs.abs()).fold(0.0, f64::max);
-            let grid = GRID / 1000.0 * fs;
-            let n_sp = line.iter().filter(|g| g.space && g.st.tw != 0.0).count();
-            let n_c = line.iter().filter(|g| g.st.tc != 0.0).count();
-            if n_sp > 0 {
-                qw = qw.max(grid / n_sp as f64);
+            let (dx, dy) = (m[0] / n, m[1] / n);
+            let mut a = dy.atan2(dx);
+            if a <= -std::f64::consts::PI + 1e-3 {
+                a += 2.0 * std::f64::consts::PI;
             }
-            if n_c > 0 {
-                qc = qc.max(grid / n_c as f64);
+            v.push(P { o, k, ang: (a * 100.0).round() as i64, perp: -dy * m[4] + dx * m[5], along: dx * m[4] + dy * m[5], n, fsp: g.st.fs.abs() * n });
+        }
+    }
+    v.sort_by(|a, b| (a.ang, a.perp).partial_cmp(&(b.ang, b.perp)).unwrap_or(std::cmp::Ordering::Equal));
+    let mut plan = Plan { touched: vec![false; objs.len()], shift: objs.iter().map(|g| vec![0.0; g.len()]).collect(), qw: 0.0, qc: 0.0 };
+    let mut i = 0;
+    while i < v.len() {
+        let mut j = i + 1;
+        while j < v.len() && v[j].ang == v[i].ang && v[j].perp - v[j - 1].perp <= 0.1 * v[j].fsp.max(v[j - 1].fsp) {
+            j += 1;
+        }
+        let line = &v[i..j];
+        i = j;
+        if !line.iter().any(|p| objs[p.o][p.k].removed) {
+            continue;
+        }
+        let fs = line.iter().map(|p| p.fsp).fold(0.0, f64::max);
+        let grid = GRID / 1000.0 * fs;
+        let n_sp = line.iter().filter(|p| objs[p.o][p.k].space && objs[p.o][p.k].st.tw != 0.0).count();
+        let n_c = line.iter().filter(|p| objs[p.o][p.k].st.tc != 0.0).count();
+        if n_sp > 0 {
+            plan.qw = plan.qw.max(grid / n_sp as f64);
+        }
+        if n_c > 0 {
+            plan.qc = plan.qc.max(grid / n_c as f64);
+        }
+        for p in line {
+            plan.touched[p.o] = true;
+            let g = &objs[p.o][p.k];
+            let starts = !g.removed && !(p.k > 0 && !objs[p.o][p.k - 1].removed && !g.fresh);
+            if starts && !super::planted("exact_places") {
+                plan.shift[p.o][p.k] = ((p.along / grid).round() * grid - p.along) / p.n;
             }
         }
-        lines.push((start, end));
-        start = end;
     }
     if super::planted("exact_spacing") {
-        (qw, qc) = (0.0, 0.0);
+        (plan.qw, plan.qc) = (0.0, 0.0);
     }
-    Ok((lines, qw, qc))
-}
-
-/// For every letter, how far it moves along its line: a letter that follows a covered run starts at a distance from
-/// the end of what lay before the run (as it is written, with the rounded spacing) that is the true distance rounded
-/// to the grid, and the letters after it move with it.
-fn plan_shift(gl: &[Gl], lines: &[(usize, usize)], qw: f64, qc: f64) -> Vec<f64> {
-    let mut shift = vec![0.0; gl.len()];
-    if super::planted("exact_places") {
-        return shift;
-    }
-    for &(start, end) in lines {
-        let g0 = &gl[start];
-        let (da, db) = (g0.tm[0], g0.tm[1]);
-        let dn = da * da + db * db;
-        let s_of = |g: &Gl| ((g.tm[4] - g0.tm[4]) * da + (g.tm[5] - g0.tm[5]) * db) / dn;
-        // the advance as it will be written, in text units
-        let adv_w = |g: &Gl| {
-            let mut a = g.adv + 1000.0 * (wq(g.st.tc, qc) - g.st.tc) / g.st.fs;
-            if g.space {
-                a += 1000.0 * (wq(g.st.tw, qw) - g.st.tw) / g.st.fs;
-            }
-            a / 1000.0 * g.st.fs * g.st.th
-        };
-        let (mut anchor, mut anchor_w, mut delta, mut run): (Option<f64>, f64, f64, Option<f64>) = (None, 0.0, 0.0, None);
-        let mut prev_vis: Option<(usize, f64)> = None; // (index, where it starts as written)
-        for k in start..end {
-            let g = &gl[k];
-            let s = s_of(g);
-            if g.removed {
-                run.get_or_insert(s);
-                continue;
-            }
-            let written = if let Some(rs) = run.take() {
-                let grid = GRID / 1000.0 * g.st.fs.abs();
-                let (a, aw) = (anchor.unwrap_or(rs), if anchor.is_some() { anchor_w } else { rs });
-                aw + ((s - a) / grid).round() * grid
-            } else if let (Some((pi, ps)), false) = (prev_vis, g.fresh) {
-                // continues the letter before it: the number between them is the same as in the original
-                if pi + 1 == k {
-                    ps + adv_w(&gl[pi]) - g.kern / 1000.0 * g.st.fs * g.st.th
-                } else {
-                    s + delta
-                }
-            } else {
-                s + delta
-            };
-            delta = written - s;
-            shift[k] = delta;
-            anchor = Some(s + g.adv / 1000.0 * g.st.fs * g.st.th);
-            anchor_w = written + adv_w(g);
-            prev_vis = Some((k, written));
-        }
-    }
-    shift
+    Ok(plan)
 }
 
 /// Decodes all content streams of a page into instructions.
@@ -907,7 +1053,14 @@ pub fn decode(doc: &Document, page: lopdf::ObjectId) -> Result<Vec<Operation>, U
         }
     }
     match Content::decode(&all) {
-        Ok(c) => Ok(c.operations),
+        Ok(mut c) => {
+            if super::planted("stop_half") {
+                // a reader that stops half way and says nothing
+                let n = c.operations.len() / 2;
+                c.operations.truncate(n);
+            }
+            Ok(c.operations)
+        }
         Err(_) => unsure("page instructions that cannot be read"),
     }
 }
