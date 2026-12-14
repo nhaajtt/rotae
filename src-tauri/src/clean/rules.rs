@@ -505,7 +505,7 @@ fn digits_restored(t: &str) -> Option<String> {
 /// a hit that only appears when the letters a reader confuses with digits (O/0, I/1, S/5, B/8) are put right: the
 /// window says "looks like" for those.
 pub fn find_read(t: &str) -> Vec<(Hit, bool)> {
-    let mut out: Vec<(Hit, bool)> = find(t).into_iter().map(|h| (h, false)).collect();
+    let mut out: Vec<(Hit, bool)> = find(t).into_iter().map(|h| (h.clone(), part_number_near(t, &h))).collect();
     if let Some(fixed) = digits_restored(t) {
         for h in find(&fixed) {
             if out.iter().all(|(o, _)| h.range.start >= o.range.end || h.range.end <= o.range.start) {
@@ -515,6 +515,35 @@ pub fn find_read(t: &str) -> Vec<(Hit, bool)> {
     }
     out.sort_by_key(|(h, _)| h.range.start);
     out
+}
+
+/// A card-shaped number with a word like "part" or "order" in front of it and no word that names a card: a part
+/// or order number is as likely as a card, so the window says "looks like" instead of stating it.
+fn part_number_near(t: &str, h: &Hit) -> bool {
+    if h.kind != "payment card number" {
+        return false;
+    }
+    let from = t[..h.range.start].char_indices().rev().nth(23).map_or(0, |(i, _)| i);
+    let before = fold_marks(&t[from..h.range.start]);
+    const PART: &[&str] = &["part", "order", "serial", "sku", "item", "model", "tracking", "p/n", "ma hang", "ma don", "so seri", "ma san pham", "ma vach"];
+    const CARD: &[&str] = &["card", "visa", "master", "amex", "credit", "debit", "the tin dung", "so the", "thanh toan", "payment"];
+    PART.iter().any(|w| before.contains(w)) && !CARD.iter().any(|w| before.contains(w))
+}
+
+/// Lower case, with Vietnamese letters put to plain ASCII.
+fn fold_marks(s: &str) -> String {
+    s.chars()
+        .map(|c| match c.to_lowercase().next().unwrap_or(c) {
+            'à' | 'á' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ằ' | 'ắ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ầ' | 'ấ' | 'ẩ' | 'ẫ' | 'ậ' => 'a',
+            'è' | 'é' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ề' | 'ế' | 'ể' | 'ễ' | 'ệ' => 'e',
+            'ì' | 'í' | 'ỉ' | 'ĩ' | 'ị' => 'i',
+            'ò' | 'ó' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ồ' | 'ố' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ờ' | 'ớ' | 'ở' | 'ỡ' | 'ợ' => 'o',
+            'ù' | 'ú' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ừ' | 'ứ' | 'ử' | 'ữ' | 'ự' => 'u',
+            'ỳ' | 'ý' | 'ỷ' | 'ỹ' | 'ỵ' => 'y',
+            'đ' => 'd',
+            o => o,
+        })
+        .collect()
 }
 
 /// CRC-16/CCITT-FALSE as EMVCo QR codes use it.
@@ -811,6 +840,18 @@ mod tests {
             "SSN: 666451234",
         ] {
             assert!(find(t).is_empty(), "{t}: {:?}", find(t));
+        }
+    }
+
+    #[test]
+    fn a_part_number_that_passes_the_checksum_is_only_looks_like_and_a_card_stays_sure() {
+        let looks = |t: &str| find_read(t).into_iter().map(|(h, l)| (h.kind, l)).collect::<Vec<_>>();
+        for t in ["Part no 4111 1111 1111 1111 in stock", "Order 4111111111111111", "Serial: 4111-1111-1111-1111", "Ma hang 4111 1111 1111 1111", "Mã hàng: 4111111111111111", "SKU 5500 0000 0000 0004"] {
+            assert_eq!(looks(t), [("payment card number", true)], "{t}");
+        }
+        // honest cards stay sure, also when an order word is somewhere else or a card word stands next to it
+        for t in ["card 4111 1111 1111 1111 ok", "Visa 4111 1111 1111 1111", "Order paid with card 4111 1111 1111 1111", "Số thẻ 4111 1111 1111 1111", "4111 1111 1111 1111", "Thanh toán đơn hàng: 4111111111111111"] {
+            assert_eq!(looks(t), [("payment card number", false)], "{t}");
         }
     }
 
