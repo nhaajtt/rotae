@@ -16,7 +16,7 @@ releases only when you press *Download* in Settings › Add-ons, and keep their 
 
 | Add-on | Source | License |
 |---|---|---|
-| FFmpeg | [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) | GPL-3.0 (this build) |
+| FFmpeg 9.1 ("essentials" build) | [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) | GPL-3.0 (this build) |
 | whisper.cpp + `ggml-base` model | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) | MIT |
 | Real-ESRGAN ncnn Vulkan | [xinntao/Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) | BSD-3-Clause |
 | ONNX Runtime | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT |

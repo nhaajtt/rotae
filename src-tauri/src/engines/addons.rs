@@ -14,9 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// tool id, address of its Windows build, exe name. Every address names one version, so nothing has to
 /// be looked up: GitHub answers only 60 lookups an hour for a whole home or office.
 pub const TOOLS: &[(&str, &str, &str)] = &[
-    // FFmpeg is not shipped inside the app; this downloads the official Windows build on request. Its
-    // builds are replaced every day, so its checksum comes from the list next to it (`FFMPEG_SUMS`)
-    ("ffmpeg", "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip", "ffmpeg.exe"),
+    // FFmpeg is not shipped inside the app; this downloads release 9.1 of gyan.dev's Windows build
+    // (GPL, "essentials", 119,467,219 bytes) from its permanent GitHub release on request
+    ("ffmpeg", "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip", "ffmpeg.exe"),
     ("capa", "https://github.com/mandiant/capa/releases/download/v10.0.0/capa-v10.0.0-windows.zip", "capa.exe"),
     ("floss", "https://github.com/mandiant/flare-floss/releases/download/v3.2.0/floss-v3.2.0-windows.zip", "floss.exe"),
     ("upx", "https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-win64.zip", "upx.exe"),
@@ -26,9 +26,6 @@ pub const TOOLS: &[(&str, &str, &str)] = &[
     ("upscale", "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip", "realesrgan-ncnn-vulkan.exe"),
     ("ai", "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip", "onnxruntime.dll"),
 ];
-
-/// The checksums FFmpeg's builders publish beside each day's builds.
-const FFMPEG_SUMS: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256";
 
 /// SHA-256 of whole downloads whose files aren't all in `PINNED`.
 #[cfg(not(windows))]
@@ -46,13 +43,8 @@ const ARCHIVES: &[(&str, &str)] = &[
     ("qpdf", "ca71e0cf021ba87613d791ac4c5ce735c10b6e21aee3ed1dae40a87f48cb7e30"),
     ("yara", "9798c3bcb81652df005f00b9b72e92732c998e925a2973dbd2558ad6f5ccc0ea"),
     ("whisper", "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b"),
+    ("ffmpeg", "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"),
 ];
-
-/// The SHA-256 a list in `sha256sum` form gives for one file.
-fn listed_sum(list: &str, file: &str) -> Option<String> {
-    let (sum, _) = list.lines().filter_map(|l| l.split_once(char::is_whitespace)).find(|(_, name)| name.trim_start_matches([' ', '*']).trim_end() == file)?;
-    (sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sum.to_lowercase())
-}
 
 /// Files some tools need besides the program: (url, file name, smallest plausible size).
 fn tool_extras(id: &str) -> &'static [(&'static str, &'static str, u64)] {
@@ -235,14 +227,7 @@ fn install_tool_once(id: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(&new)?;
     let r = (|| -> Result<()> {
         let zip = new.join("download.zip");
-        let mut digest = ARCHIVES.iter().find(|a| a.0 == id).map(|a| a.1.to_string());
-        if id == "ffmpeg" {
-            let list = new.join("checksums.txt");
-            download(FFMPEG_SUMS, &list, 64)?;
-            let file = url.rsplit('/').next().unwrap_or_default();
-            digest = Some(listed_sum(&std::fs::read_to_string(&list)?, file).context("FFmpeg's builders didn't publish a checksum for this download, so it wasn't installed")?);
-            let _ = std::fs::remove_file(&list);
-        }
+        let digest = ARCHIVES.iter().find(|a| a.0 == id).map(|a| a.1.to_string());
         download(url, &zip, 1000)?;
         if let Some(want) = &digest {
             if &super::files::sha256(&zip)? != want {
@@ -416,12 +401,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_sum_of_one_file() {
-        let (a, b) = ("a".repeat(64), "B".repeat(64));
-        let list = format!("{a}  ffmpeg-win64-gpl-shared.zip\n{b} *ffmpeg-win64-gpl.zip\r\nshort  other.zip\n");
-        assert_eq!(listed_sum(&list, "ffmpeg-win64-gpl.zip"), Some("b".repeat(64)));
-        assert_eq!(listed_sum(&list, "other.zip"), None);
-        assert_eq!(listed_sum(&list, "win64-gpl.zip"), None);
+    fn no_download_follows_a_moving_address() {
+        for (id, url, _) in TOOLS {
+            assert!(!url.contains("/latest/") && !url.contains("latest"), "{id} points at a moving address: {url}");
+        }
     }
 
     #[test]
@@ -433,7 +416,7 @@ mod tests {
             if linux_source(id).is_none() {
                 continue;
             }
-            assert!(*id == "ffmpeg" || ARCHIVES.iter().any(|a| a.0 == *id) || PINNED.iter().any(|p| p.0 == *id), "{id}: {url}");
+            assert!(ARCHIVES.iter().any(|a| a.0 == *id) || PINNED.iter().any(|p| p.0 == *id), "{id}: {url}");
         }
     }
 }

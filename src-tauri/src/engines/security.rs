@@ -46,7 +46,11 @@ pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec
             for p in paths {
                 shred(p)?;
             }
-            note(&format!("{} securely deleted", if paths.len() == 1 { name(src) } else { format!("{} files", paths.len()) }));
+            // honest: overwriting in place cannot reach what an SSD, a sync service or a backup kept
+            note(&format!(
+                "{} overwritten and deleted. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain",
+                if paths.len() == 1 { name(src) } else { format!("{} files", paths.len()) }
+            ));
             Ok(vec![])
         }
         Action::Locks => {
@@ -412,7 +416,9 @@ fn decrypt(src: &Path, password: &str) -> Result<PathBuf> {
 
 // --- Secure delete ------------------------------------------------------------------------
 
-/// Overwrites the file with random bytes, renames it, then deletes it. On SSDs this is best effort.
+/// Overwrites the file with random bytes, renames it, then deletes it. That reaches the file's own place on a
+/// hard disk. It does not reach the spare blocks an SSD remaps writes to, a version a sync service keeps, a
+/// shadow copy or a backup; the wording the person sees says so.
 fn shred(p: &Path) -> Result<()> {
     use std::io::{Seek, Write};
     // a link would make us overwrite some other file: the link target, or every hard-linked copy

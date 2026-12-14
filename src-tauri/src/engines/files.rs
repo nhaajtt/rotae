@@ -144,11 +144,57 @@ fn extract(src: &Path) -> Result<PathBuf> {
     Ok(out)
 }
 
-/// Extracts any archive Windows' tar understands into `dir`.
+/// What an archive may unpack into: files and bytes. A small file that expands into the whole disk
+/// (a "zip bomb") is stopped as soon as it passes these, and what it had written is removed.
+pub const MAX_UNPACKED_FILES: u64 = 200_000;
+const MIN_UNPACKED_BYTES: u64 = 1 << 30;
+const MAX_UNPACKED_BYTES: u64 = 64 << 30;
+
+/// The most bytes an archive of this size may unpack to: 200 times its own size, between 1 and 64 GiB.
+pub fn unpack_cap(archive_bytes: u64) -> u64 {
+    archive_bytes.saturating_mul(200).clamp(MIN_UNPACKED_BYTES, MAX_UNPACKED_BYTES)
+}
+
+/// Files and bytes under `dir` (links are counted, never followed).
+fn tally(dir: &Path) -> (u64, u64) {
+    let (mut files, mut bytes) = (0u64, 0u64);
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            files += 1;
+            if t.is_dir() {
+                stack.push(e.path());
+            } else if let Ok(m) = e.metadata() {
+                bytes += m.len();
+            }
+        }
+    }
+    (files, bytes)
+}
+
+/// The reason to stop unpacking, if what is on disk has passed the limits.
+pub(super) fn unpack_overrun(dir: &Path, cap: u64, max_files: u64) -> Option<String> {
+    let (files, bytes) = tally(dir);
+    if bytes > cap {
+        return Some(format!("the archive unpacks to more than {} GB (about {} times its size), so it was stopped; nothing was kept", cap >> 30, 200));
+    }
+    if files > max_files {
+        return Some(format!("the archive holds more than {max_files} files, so it was stopped; nothing was kept"));
+    }
+    None
+}
+
+/// Extracts any archive Windows' tar understands into `dir`, within the limits above.
 pub fn untar(src: &Path, dir: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
     crate::native::check_archive(src, dir)?;
-    let o = super::tools::output_within(tar().arg("-x").arg("-f").arg(src).arg("-C").arg(dir), std::time::Duration::from_secs(1800))?;
+    let cap = unpack_cap(std::fs::metadata(src).map(|m| m.len()).unwrap_or(0));
+    let watched = dir.to_path_buf();
+    let o = super::tools::output_checked(tar().arg("-x").arg("-f").arg(src).arg("-C").arg(dir), std::time::Duration::from_secs(1800), move || {
+        unpack_overrun(&watched, cap, MAX_UNPACKED_FILES)
+    })?;
     if !o.status.success() {
         bail!("can't extract: {}", String::from_utf8_lossy(&o.stderr).trim());
     }

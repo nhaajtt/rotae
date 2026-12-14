@@ -307,6 +307,38 @@ pub fn output_within(cmd: &mut Command, limit: Duration) -> Result<Output> {
     run_within(cmd, limit, true)
 }
 
+/// Like `output_within`, and `check` is asked four times a second what the program has done so far;
+/// it answers with a reason to stop it (a bomb unpacking into the disk), which becomes the error.
+pub fn output_checked(cmd: &mut Command, limit: Duration, check: impl Fn() -> Option<String> + Send + 'static) -> Result<Output> {
+    let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let pid = child.id();
+    let dog = Watchdog::new(pid, limit);
+    let stop = Arc::new(std::sync::Mutex::new((false, None::<String>)));
+    let s2 = stop.clone();
+    let poll = std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(250));
+        if s2.lock().unwrap_or_else(|e| e.into_inner()).0 {
+            break;
+        }
+        if let Some(why) = check() {
+            s2.lock().unwrap_or_else(|e| e.into_inner()).1 = Some(why);
+            kill_tree(pid);
+            break;
+        }
+    });
+    let out = child.wait_with_output();
+    stop.lock().unwrap_or_else(|e| e.into_inner()).0 = true;
+    let _ = poll.join();
+    if let Some(why) = stop.lock().unwrap_or_else(|e| e.into_inner()).1.take() {
+        bail!("{why}");
+    }
+    let out = out?;
+    if dog.fired() {
+        bail!("it took longer than {} and was stopped", human(limit));
+    }
+    Ok(out)
+}
+
 /// The same for the user's own commands: apps they open (an editor, Photoshop) stay open when
 /// Rotae quits.
 pub fn output_within_unowned(cmd: &mut Command, limit: Duration) -> Result<Output> {

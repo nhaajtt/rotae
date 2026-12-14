@@ -1,4 +1,4 @@
-use super::{image as img, note, pdfwrite, tools, Action, Level, Progress};
+use super::{image as img, note, pdfwrite, tools, Action, Progress};
 use crate::naming::{kind, out_dir, out_path, stem, unique, Kind};
 use anyhow::{anyhow, bail, Result};
 use image::{DynamicImage, Rgba};
@@ -23,6 +23,43 @@ pub fn pdfium() -> Result<&'static Pdfium> {
 
 pub fn load(path: &Path) -> Result<PdfDocument<'static>> {
     pdfium()?.load_pdf_from_file(path, None).map_err(|e| anyhow!("can't open PDF: {e}"))
+}
+
+/// Writes `src` to `to` with every picture that has more than 1.3 times the pixels `dpi` needs for the
+/// size it is shown at reduced to that. Text, vectors and page structure are not touched. Returns how many
+/// pictures were reduced.
+fn downsample(src: &Path, to: &Path, dpi: f32, progress: Progress) -> Result<usize> {
+    let doc = load(src)?;
+    let n = doc.pages().len();
+    let mut changed = 0;
+    for (i, mut page) in doc.pages().iter().enumerate() {
+        let count = page.objects().len();
+        let mut touched = false;
+        for k in 0..count {
+            let Ok(mut obj) = page.objects().get(k) else { continue };
+            let Ok(b) = obj.bounds() else { continue };
+            let Some(img) = obj.as_image_object_mut() else { continue };
+            let Ok(raw) = img.get_raw_image() else { continue };
+            let want_w = (b.width().value / 72.0 * dpi).ceil().max(1.0) as u32;
+            if raw.width() as f32 <= want_w as f32 * 1.3 || want_w < 8 {
+                continue;
+            }
+            let want_h = ((raw.height() as f64 * want_w as f64 / raw.width() as f64).ceil() as u32).max(1);
+            let small = raw.resize_exact(want_w, want_h, image::imageops::FilterType::Lanczos3);
+            if img.set_image(&small).is_ok() {
+                changed += 1;
+                touched = true;
+            }
+        }
+        if touched {
+            let _ = page.regenerate_content();
+        }
+        progress((i + 1) as f32 / n as f32 * 0.5);
+    }
+    if changed > 0 {
+        doc.save_to_file(to).map_err(|e| anyhow!("{e}"))?;
+    }
+    Ok(changed)
 }
 
 /// Renders every page at `dpi`, calling `each(index, image, page size in points)`.
@@ -59,26 +96,41 @@ pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBu
             })?;
             Ok(outs)
         }
-        Action::Compress { level } => {
-            let (dpi, q) = match level {
-                Level::Low => (150.0, 75),
-                Level::Medium => (110.0, 62),
-                Level::High => (80.0, 50),
-            };
-            let mut pages = Vec::new();
-            render_pages(&doc, dpi, progress, |_, im, pt| {
-                pages.push(pdfwrite::Page { px: (im.width(), im.height()), jpeg: img::jpeg_bytes(&im, q)?, pt });
-                Ok(())
-            })?;
+        Action::Compress { .. } => {
+            // Structural: the same pages, text and pictures, packed tighter (object streams,
+            // best Flate, unused resources dropped). It is never larger and text stays text.
+            // Pictures are not down-sampled.
+            let qpdf = super::addons::tool_path("qpdf").ok_or_else(|| anyhow!(super::addons::missing("qpdf", "Compressing a PDF needs the qpdf add-on: Settings › Add-ons")))?;
             let out = out_path(src, Some("Compressed"), "pdf");
-            pdfwrite::write(&out, &pages)?;
-            // pages are redrawn as pictures: a text PDF can come out bigger, and it loses its text
+            let pack = |from: &Path, to: &Path| -> Result<()> {
+                let mut cmd = std::process::Command::new(&qpdf);
+                cmd.args(["--object-streams=generate", "--compress-streams=y", "--recompress-flate", "--compression-level=9", "--remove-unreferenced-resources=yes", "--"])
+                    .arg(from)
+                    .arg(to);
+                let o = tools::output_within(&mut cmd, std::time::Duration::from_secs(300))?;
+                // 3 means "done, with warnings"
+                if !matches!(o.status.code(), Some(0 | 3)) {
+                    let _ = std::fs::remove_file(to);
+                    bail!("couldn't compress this PDF: {}", String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("qpdf failed"));
+                }
+                Ok(())
+            };
+            pack(src, &out)?;
+            // pictures far sharper than a page can show are brought down to 150 dpi; the result only stays if smaller
+            let mid = out.with_extension("sampled.pdf");
+            let tight = out.with_extension("tight.pdf");
+            let resampled = downsample(src, &mid, 150.0, progress).unwrap_or(0);
+            if resampled > 0 && pack(&mid, &tight).is_ok() && std::fs::metadata(&tight).map(|m| m.len()).unwrap_or(u64::MAX) < std::fs::metadata(&out)?.len() {
+                std::fs::rename(&tight, &out)?;
+            }
+            let _ = std::fs::remove_file(&mid);
+            let _ = std::fs::remove_file(&tight);
             let (before, after) = (std::fs::metadata(src)?.len(), std::fs::metadata(&out)?.len());
             if after >= before {
                 let _ = std::fs::remove_file(&out);
                 bail!("this PDF is already as small as it gets");
             }
-            note("Pages were redrawn as pictures: text can no longer be selected");
+            note(&format!("Text kept as text; {:.0}% smaller", 100.0 * (before - after) as f64 / before as f64));
             Ok(vec![out])
         }
         Action::Split => {
