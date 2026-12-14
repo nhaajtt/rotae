@@ -7,6 +7,8 @@
 // Not reached from the window yet: the window keeps making every page a picture until this is proven.
 #![allow(dead_code)]
 
+#[cfg(test)]
+mod attack;
 mod content;
 mod font;
 mod std14;
@@ -56,6 +58,12 @@ thread_local!(pub static FAULT: std::cell::Cell<&'static str> = const { std::cel
 thread_local!(pub static NO_COMPARE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 #[cfg(test)]
 thread_local!(pub static NO_VERIFY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+// Test hook of the attack: the secret shifts of the layout, as numbers between -1 and 1 (class * 3 + kind); none given means the real key.
+#[cfg(test)]
+thread_local!(pub static FORCE: std::cell::RefCell<Option<Vec<f64>>> = const { std::cell::RefCell::new(None) });
+// How many different covered texts the last run found (each has its own shifts).
+#[cfg(test)]
+thread_local!(pub static CLASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 pub(crate) fn planted(name: &str) -> bool {
     #[cfg(test)]
     {

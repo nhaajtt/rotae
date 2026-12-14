@@ -6,11 +6,11 @@ use super::*;
 use crate::testdir::TestDir;
 use lopdf::dictionary;
 
-const W: f64 = 612.0;
-const H: f64 = 792.0;
+pub(super) const W: f64 = 612.0;
+pub(super) const H: f64 = 792.0;
 
 /// Width of a text in Helvetica at `size`.
-fn hw(s: &str, size: f64) -> f64 {
+pub(super) fn hw(s: &str, size: f64) -> f64 {
     s.bytes().map(|b| std14::HELVETICA[(b - 32) as usize] as f64).sum::<f64>() / 1000.0 * size
 }
 
@@ -31,7 +31,7 @@ fn page(content: &str) -> Page {
     Page { content: content.into(), font: "Helvetica", widths: false, rotate: None, crop: None, form: None, annot: None, desc: None, font_dict: None, user_unit: None }
 }
 
-fn engine() {
+pub(super) fn engine() {
     crate::engines::tools::set_bin_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources").join("bin"));
 }
 
@@ -90,7 +90,7 @@ fn build(p: &Page) -> Vec<u8> {
 }
 
 /// A user-space rectangle (unrotated page) as the request's fractions of the page as shown.
-fn frac(x0: f64, y0: f64, x1: f64, y1: f64) -> [f64; 4] {
+pub(super) fn frac(x0: f64, y0: f64, x1: f64, y1: f64) -> [f64; 4] {
     [x0 / W, (H - y1) / H, (x1 - x0) / W, (y1 - y0) / H]
 }
 
@@ -310,7 +310,7 @@ fn the_original_is_only_read() {
 }
 
 /// A few hundred made-up words (never real names), always the same.
-fn words() -> Vec<String> {
+pub(super) fn words() -> Vec<String> {
     let mut x: u64 = 12345;
     (0..600)
         .map(|_| {
