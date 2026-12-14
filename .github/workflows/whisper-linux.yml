@@ -39,6 +39,7 @@ jobs:
       - name: Try it
         run: |
           curl -fsSL -o base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin
+          echo '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  base.bin' | sha256sum -c -
           (cd / && "$GITHUB_WORKSPACE/whisper/whisper-cli" -m "$GITHUB_WORKSPACE/base.bin" -f "$GITHUB_WORKSPACE/src/samples/jfk.wav" -nt) | tee said.txt
           grep -qi "ask not what your country can do for you" said.txt
       - name: Publish
