@@ -45,6 +45,7 @@ const fixtures = {
   rename_files: ({ pairs }) => pairs.length,
   share_lan: () => ({ qr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#000"/><rect x="2" y="2" width="6" height="6" fill="#fff"/></svg>', minutes: 10, url: 'http://192.168.1.2:5000/x' }),
   share_r2: () => ['https://example.com/a'],
+  clean_scan: () => ({ report: { format: 'JPEG', findings: [{ kind: 'location', label: 'GPS position', detail: '10.76660, 106.70000', removable: true }, { kind: 'credentials', label: 'Content Credentials (C2PA)', detail: 'signed', removable: true }, { kind: 'hidden', label: 'Hidden layers', detail: '1 layer', removable: false }] }, faces: [[0.2, 0.2, 0.2, 0.3], [0.6, 0.5, 0.2, 0.3]], faces_note: null, picture: true }),
   ui_log: () => null,
   run_action: () => null, open_editor: () => null, open_with: () => null, shelf_add: () => null, open_hub: () => null,
   overlay_hide: () => null,

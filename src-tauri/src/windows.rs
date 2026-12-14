@@ -421,7 +421,7 @@ pub fn open_editor_now(app: AppHandle, path: String, tool: String) -> Result<(),
     if !p.is_file() {
         return Err("file not found".into());
     }
-    if !["crop", "addbg", "redact", "trim", "pages", "sign"].contains(&tool.as_str()) {
+    if !["crop", "addbg", "redact", "trim", "pages", "sign", "clean"].contains(&tool.as_str()) {
         return Err("unknown editor".into());
     }
     // Let the editor webview read only this one file.

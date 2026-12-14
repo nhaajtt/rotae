@@ -1,6 +1,7 @@
 // Listing the app's commands makes each one a permission of its own: a window can only call the
 // commands its capability file in capabilities/ grants it.
 const COMMANDS: &[&str] = &[
+    "clean_scan",
     "clear_history",
     "clipboard_files",
     "context_menu",

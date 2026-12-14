@@ -6,6 +6,7 @@
     "editor-*"
   ],
   "permissions": [
+    "allow-clean-scan",
     "allow-get-settings",
     "allow-pdf-thumbs",
     "allow-run-action",

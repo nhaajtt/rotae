@@ -1,4 +1,4 @@
-//! On-device models (downloaded once in Settings › Add-ons): background removal, face blurring,
+//! On-device models (downloaded once in Settings › Add-ons): background removal, face finding (YuNet),
 //! and upscaling with Real-ESRGAN. Nothing is uploaded.
 
 use super::{addons, image::open, image::save, note, Action, Progress};
@@ -90,22 +90,50 @@ fn remove_bg(src: &Path, progress: Progress) -> Result<PathBuf> {
     Ok(out)
 }
 
-// --- Face blurring (UltraFace) ----------------------------------------------------------------
+// --- Face finding (YuNet) ---------------------------------------------------------------------
 
-fn faces(img: &DynamicImage) -> Result<Vec<[f32; 4]>> {
+/// YuNet (2023 March, MIT, OpenCV Zoo): the faces in a picture as boxes in fractions of its size,
+/// [left, top, right, bottom], strongest first. The picture is fitted into a 640 x 640 square.
+pub(crate) fn faces(img: &DynamicImage) -> Result<Vec<[f32; 4]>> {
+    const SIDE: u32 = 640;
     static S: OnceLock<Mutex<Session>> = OnceLock::new();
-    let session = session(&S, "version-RFB-320.onnx")?;
-    let input = img.resize_exact(320, 240, imageops::FilterType::Triangle).to_rgb8();
-    let t = tensor(&input, [127.0 / 128.0; 3], [1.0; 3], 128.0)?;
-    let mut s = session.lock().unwrap();
+    let session = session(&S, YUNET)?;
+    let (w, h) = img.dimensions();
+    let scale = SIDE as f32 / w.max(h) as f32;
+    let (nw, nh) = (((w as f32 * scale).round() as u32).clamp(1, SIDE), ((h as f32 * scale).round() as u32).clamp(1, SIDE));
+    let small = img.resize_exact(nw, nh, imageops::FilterType::Triangle).to_rgb8();
+    // BGR, 0..255, no normalisation; the rest of the square stays black
+    let n = (SIDE * SIDE) as usize;
+    let mut data = vec![0f32; 3 * n];
+    for (x, y, p) in small.enumerate_pixels() {
+        let i = (y * SIDE + x) as usize;
+        data[i] = p[2] as f32;
+        data[n + i] = p[1] as f32;
+        data[2 * n + i] = p[0] as f32;
+    }
+    let t = Tensor::from_array(([1usize, 3, SIDE as usize, SIDE as usize], data.into_boxed_slice()))?;
+    let mut s = session.lock().unwrap_or_else(|e| e.into_inner());
     let out = s.run(ort::inputs![t])?;
-    let (_, scores) = out[0].try_extract_tensor::<f32>()?;
-    let (_, boxes) = out[1].try_extract_tensor::<f32>()?;
     let mut found: Vec<([f32; 4], f32)> = Vec::new();
-    for i in 0..scores.len() / 2 {
-        let score = scores[i * 2 + 1];
-        if score > 0.6 {
-            found.push(([boxes[i * 4], boxes[i * 4 + 1], boxes[i * 4 + 2], boxes[i * 4 + 3]], score));
+    for stride in [8u32, 16, 32] {
+        let get = |name: &str| -> Result<Vec<f32>> { Ok(out[format!("{name}_{stride}").as_str()].try_extract_tensor::<f32>()?.1.to_vec()) };
+        let (cls, obj, bbox) = (get("cls")?, get("obj")?, get("bbox")?);
+        let cols = SIDE / stride;
+        for i in 0..cls.len() {
+            let score = (cls[i].clamp(0.0, 1.0) * obj[i].clamp(0.0, 1.0)).sqrt();
+            if score < 0.6 {
+                continue;
+            }
+            let (r, c) = ((i as u32 / cols) as f32, (i as u32 % cols) as f32);
+            let st = stride as f32;
+            let (cx, cy) = ((c + bbox[i * 4]) * st, (r + bbox[i * 4 + 1]) * st);
+            let (bw, bh) = (bbox[i * 4 + 2].exp() * st, bbox[i * 4 + 3].exp() * st);
+            let (fw, fh) = (nw as f32, nh as f32);
+            let b =
+                [((cx - bw / 2.0) / fw).clamp(0.0, 1.0), ((cy - bh / 2.0) / fh).clamp(0.0, 1.0), ((cx + bw / 2.0) / fw).clamp(0.0, 1.0), ((cy + bh / 2.0) / fh).clamp(0.0, 1.0)];
+            if b[2] > b[0] && b[3] > b[1] {
+                found.push((b, score));
+            }
         }
     }
     // keep the strongest of overlapping boxes
@@ -118,6 +146,9 @@ fn faces(img: &DynamicImage) -> Result<Vec<[f32; 4]>> {
     }
     Ok(keep)
 }
+
+/// The face model in the AI add-on, with where it comes from (see THIRD-PARTY.md).
+pub const YUNET: &str = "face_detection_yunet_2023mar.onnx";
 
 fn iou(a: &[f32; 4], b: &[f32; 4]) -> f32 {
     let ix = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0);
@@ -150,7 +181,7 @@ fn blur_faces(src: &Path) -> Result<PathBuf> {
     Ok(out)
 }
 
-fn pixelate(img: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32) {
+pub(crate) fn pixelate(img: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32) {
     let block = (w.max(h) / 10).max(6);
     for by in (y..y + h).step_by(block as usize) {
         for bx in (x..x + w).step_by(block as usize) {

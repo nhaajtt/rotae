@@ -73,7 +73,7 @@ pub(crate) fn local_inputs(args: &[String]) -> Vec<String> {
     out
 }
 
-fn probe(args: &[&str], file: &Path) -> Result<String> {
+pub(crate) fn probe(args: &[&str], file: &Path) -> Result<String> {
     let out = command("ffprobe")
         .args(["-v", "error"])
         .args(LOCAL_ONLY)

@@ -1,4 +1,5 @@
 mod apps;
+mod clean;
 mod clipboard;
 #[cfg(windows)]
 mod drag;
@@ -18,6 +19,8 @@ mod platform;
 mod settings;
 mod share;
 mod shell;
+#[cfg(test)]
+mod testdir;
 mod tray;
 mod watch;
 #[cfg(windows)]
@@ -200,6 +203,7 @@ pub fn run() {
         .manage(settings::Store(Mutex::new(settings::Settings::default())))
         .invoke_handler(tauri::generate_handler![
             ui_log,
+            clean::clean_scan,
             open_logs,
             report_bug,
             apps::get_apps,

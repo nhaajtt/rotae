@@ -329,6 +329,29 @@ export const flows = [
     },
   },
   {
+    name: 'editor: Clean shows what the file gives away, lets every box be removed, and saves them',
+    path: `/editor.html?path=${encodeURIComponent(png)}&tool=clean`,
+    size: [1000, 720],
+    async run(p, assert) {
+      await p.waitFor(`document.querySelectorAll('.findings li').length === 3 && document.querySelectorAll('.cover-box').length === 2`);
+      assert.match(await p.eval(`document.querySelector('.findings').textContent`), /GPS position[\s\S]*stays in the copy/);
+      assert.equal(await p.eval(`document.getElementById('creds').closest('label').hidden`), false, 'credentials can be removed when the file has them');
+      // remove the first box from the keyboard
+      await p.eval(`(() => { const b = document.querySelector('.cover-box'); b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })); })()`);
+      assert.equal(await p.eval(`document.querySelectorAll('.cover-box').length`), 1);
+      await p.eval(`document.querySelector('select').value = 'mosaic'`);
+      await p.click('#creds');
+      await p.click('#save');
+      await p.waitFor(`window.__calls.some(c => c[0] === 'run_action')`);
+      const a = (await p.calls('run_action'))[0][1].action;
+      assert.equal(a.op, 'clean');
+      assert.equal(a.remove_credentials, true);
+      assert.equal(a.boxes.length, 1);
+      assert.equal(a.boxes[0].style, 'mosaic');
+      assert.deepEqual(a.boxes[0].rect, [0.6, 0.5, 0.2, 0.3]);
+    },
+  },
+  {
     name: 'editor: page order saves a pages job',
     path: `/editor.html?path=${encodeURIComponent(pdf)}&tool=pages`,
     size: [900, 680],
@@ -358,6 +381,7 @@ export const flows = [
     ['the progress card', '/toast.html'],
     ['quick look', `/peek.html?path=${encodeURIComponent('C:\\samples\\data.json')}`],
     ['the picture editor', `/editor.html?path=${encodeURIComponent(png)}&tool=crop`],
+    ['the Clean window', `/editor.html?path=${encodeURIComponent(png)}&tool=clean`],
     ['the PDF page editor', `/editor.html?path=${encodeURIComponent(pdf)}&tool=pages`],
   ].map(([what, path]) => ({
     name: `axe: ${what} has no serious accessibility problems`,

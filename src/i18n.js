@@ -90,7 +90,7 @@ const VI = {
   'Drop here': 'Thả vào đây',
   // wheel and actions
   Convert: 'Chuyển', Compress: 'Nén', Resize: 'Đổi cỡ', Rotate: 'Xoay', Crop: 'Cắt', 'Add BG': 'Thêm nền', Redact: 'Che',
-  Clean: 'Xoá metadata', Merge: 'Gộp', 'Fit size': 'Vừa dung lượng', Audio: 'Tách tiếng', Mute: 'Tắt tiếng', Trim: 'Cắt đoạn',
+  Clean: 'Làm sạch', Merge: 'Gộp', 'Fit size': 'Vừa dung lượng', Audio: 'Tách tiếng', Mute: 'Tắt tiếng', Trim: 'Cắt đoạn',
   Split: 'Tách trang', Pages: 'Trang', Sign: 'Ký tên', Text: 'Lấy chữ', Image: 'Ảnh', 'Copy text': 'Chép chữ', 'Read QR': 'Đọc QR',
   Icon: 'Icon', Colours: 'Bảng màu', Watermark: 'Watermark', 'To SVG': 'Sang SVG', 'Remove BG': 'Xoá nền', 'Blur faces': 'Làm mờ mặt',
   Upscale: 'Phóng to', Shelf: 'Kệ tạm', 'To phone': 'Sang điện thoại', 'Upload link': 'Tải lên lấy link', 'Real type': 'Loại thật',
@@ -213,7 +213,7 @@ const VI = {
 
   // job titles (the toast shows them while working)
   Cropping: 'Đang cắt', 'Adding background': 'Đang thêm nền', Redacting: 'Đang che', Trimming: 'Đang cắt đoạn', 'Saving pages': 'Đang lưu trang',
-  Signing: 'Đang ký', 'Removing metadata': 'Đang xoá metadata', 'Reading text': 'Đang đọc chữ', 'Reading QR code': 'Đang đọc mã QR',
+  Signing: 'Đang ký', 'Removing metadata': 'Đang xoá metadata', Cleaning: 'Đang làm sạch', 'Reading text': 'Đang đọc chữ', 'Reading QR code': 'Đang đọc mã QR',
   'Making icon': 'Đang tạo icon', 'Making favicons': 'Đang tạo favicon', 'Finding colours': 'Đang tìm màu', 'Adding watermark': 'Đang thêm watermark',
   'Tracing to SVG': 'Đang chuyển sang SVG', 'Removing background': 'Đang xoá nền', 'Blurring faces': 'Đang làm mờ mặt',
   'Making contact sheet': 'Đang ghép lưới', 'Making slideshow': 'Đang tạo trình chiếu', 'Fitting size': 'Đang nén vừa dung lượng',

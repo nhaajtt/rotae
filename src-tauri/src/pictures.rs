@@ -157,8 +157,7 @@ mod tests {
 
     #[test]
     fn a_picture_is_drawn_small_and_keeps_its_shape() {
-        let dir = std::env::temp_dir().join(format!("rotae-pictures-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testdir::TestDir::new("pictures");
         let file = dir.join("wide.png");
         image::RgbaImage::from_pixel(800, 400, image::Rgba([200, 30, 30, 255])).save(&file).unwrap();
         let img = open(&file, 100).unwrap();
@@ -173,6 +172,5 @@ mod tests {
             std::fs::write(&text, "x").unwrap();
             assert!(shell::picture(&text, 96).unwrap().1);
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

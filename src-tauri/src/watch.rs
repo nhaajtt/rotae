@@ -103,6 +103,7 @@ fn unattended_ok(a: &Action) -> bool {
         | Action::Resize { .. }
         | Action::Rotate { .. }
         | Action::StripMetadata
+        | Action::Clean { .. }
         | Action::ExtractAudio { .. }
         | Action::Mute
         | Action::Crop { .. }

@@ -1,5 +1,7 @@
 pub mod addons;
 pub mod ai;
+#[cfg(test)]
+mod catalogue_tests;
 pub mod dev;
 pub mod docx;
 pub mod files;
@@ -51,6 +53,14 @@ pub enum Action {
         deg: u32,
     },
     StripMetadata,
+    /// A clean copy that gives away nothing the reader can find (see crate::clean); credentials are kept unless asked.
+    Clean {
+        #[serde(default)]
+        remove_credentials: bool,
+        /// Areas to cover (faces, text), drawn into the copy before anything else is removed.
+        #[serde(default)]
+        boxes: Vec<crate::clean::CoverBox>,
+    },
     ExtractAudio {
         to: String,
     },
@@ -250,6 +260,9 @@ pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec
     if let Action::Custom { command } = action {
         return custom(&paths[0], command);
     }
+    if let Action::Clean { remove_credentials, boxes } = action {
+        return clean_one(paths, *remove_credentials, boxes, progress);
+    }
     if let Action::Slideshow { seconds } = action {
         return media::slideshow(paths, *seconds, progress);
     }
@@ -284,6 +297,37 @@ pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec
         Kind::Office => office::run(src, action, progress),
         Kind::Archive | Kind::Exe | Kind::Other => bail!("unsupported file type"),
     }
+}
+
+/// Clean on one file: a copy that was read again and gives away none of what it was asked to remove.
+fn clean_one(paths: &[PathBuf], remove_credentials: bool, boxes: &[crate::clean::CoverBox], progress: Progress) -> Result<Vec<PathBuf>> {
+    let [src] = paths else { bail!("expected one file") };
+    if !crate::clean::supported(src) {
+        // other picture formats: the picture is written again without its details
+        if kind(src) == Kind::Image {
+            return image::run(src, &Action::StripMetadata, progress);
+        }
+        bail!("Clean does not know this kind of file yet");
+    }
+    let done = crate::clean::clean(src, &crate::clean::Options { remove_credentials, boxes: boxes.to_vec() })?;
+    let n = done.removed.len();
+    if n == 0 {
+        note("Nothing to remove: the file gave nothing away that Clean can find");
+    } else {
+        let names: Vec<_> = done.removed.iter().take(3).map(|x| x.label.split(" (").next().unwrap_or("").to_string()).collect();
+        note(&format!("Removed {n}: {}{}", names.join(", "), if n > 3 { ", ..." } else { "" }));
+    }
+    if let Some(n) = done.faces_left.filter(|n| *n > 0) {
+        note(&format!("{n} face(s) can still be seen in the copy: look at it before sharing"));
+    }
+    if let Some(n) = done.private_left.filter(|n| *n > 0) {
+        note(&format!("{n} QR code(s) with private data can still be read in the copy: look at it before sharing"));
+    }
+    let left = done.after.findings.iter().filter(|x| !x.removable || (x.kind == "credentials" && !remove_credentials)).count();
+    if left > 0 {
+        note(&format!("{left} thing(s) stay in the copy and are listed in Review"));
+    }
+    Ok(vec![done.output])
 }
 
 fn chain(paths: &[PathBuf], steps: &[Action], progress: Progress) -> Result<Vec<PathBuf>> {

@@ -238,6 +238,38 @@ input[type='color']::-webkit-color-swatch {
 .drawing {
   cursor: crosshair;
 }
+.cover-box {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.55);
+  outline: 2px solid #fff;
+  cursor: move;
+}
+.cover-box.picked,
+.cover-box:focus-visible {
+  outline: 3px solid #4da3ff;
+}
+.cover-box .grip {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  border: 2px solid #4da3ff;
+  cursor: nwse-resize;
+}
+.findings {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 40vh;
+  overflow: auto;
+}
+.findings .stays {
+  opacity: 0.7;
+}
 .bg-preview {
   display: grid;
   place-items: center;

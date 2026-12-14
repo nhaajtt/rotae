@@ -13,7 +13,7 @@ const controls = $('controls');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 $('file').textContent = path.split(/[\\/]/).pop();
-$('tool').textContent = `${{ crop: 'Crop', addbg: 'Background', redact: 'Redact', trim: 'Trim', pages: 'Pages', sign: 'Sign' }[toolName] || toolName}`;
+$('tool').textContent = `${{ crop: 'Crop', addbg: 'Background', redact: 'Redact', trim: 'Trim', pages: 'Pages', sign: 'Sign', clean: 'Clean' }[toolName] || toolName}`;
 
 function h(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -294,6 +294,132 @@ function redact() {
     if (!boxes.length) throw new Error('Draw at least one area first.');
     return { action: { op: 'redact', boxes: boxes.map((x) => x.b) }, title: 'Redacting' };
   };
+}
+
+/* ----------------------------------------------------------------- clean */
+const PICTURES = ['jpg', 'jpeg', 'png', 'webp'];
+
+/** What the file gives away, the faces found, and every box the person can correct before saving. */
+function clean() {
+  const isPicture = PICTURES.includes(path.split('.').pop().toLowerCase());
+  let img = null;
+  let frame = null;
+  if (isPicture) ({ img, frame } = imageFrame());
+  else stage.append(h('p', { class: 'hint' }, 'Nothing to preview: the details below are read from the file itself.'));
+  const boxes = []; // { b: [x, y, w, h], face: bool, el }
+  let selected = null;
+  const list = h('ul', { class: 'findings', 'aria-label': 'What this file gives away' }, h('li', {}, 'Looking…'));
+  const faceNote = h('p', {});
+  const style = h('select', { 'aria-label': 'How to cover faces' }, h('option', { value: 'fill' }, 'Solid (cannot be undone)'), h('option', { value: 'mosaic' }, 'Mosaic (can sometimes be partly undone)'), h('option', { value: 'blur' }, 'Blur (can sometimes be partly undone)'));
+  const credits = h('input', { type: 'checkbox', id: 'creds' });
+  const credsRow = h('label', { class: 'row', hidden: '' }, credits, ' Also remove Content Credentials (who made or changed the picture, signed)');
+  const count = h('span', { class: 'value' }, '0 areas');
+  const refresh = () => (count.textContent = `${boxes.length} area${boxes.length === 1 ? '' : 's'}`);
+  const place = (el, b) => Object.assign(el.style, { left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${b[2] * 100}%`, height: `${b[3] * 100}%` });
+  const select = (x) => {
+    selected = x;
+    boxes.forEach((o) => o.el.classList.toggle('picked', o === x));
+  };
+  const remove = (x) => {
+    x.el.remove();
+    boxes.splice(boxes.indexOf(x), 1);
+    if (selected === x) selected = null;
+    refresh();
+  };
+  const add = (b, face) => {
+    const el = h('div', { class: 'cover-box', tabindex: '0', role: 'button', 'aria-label': `${face ? 'Face' : 'Area'} to cover. Delete removes it, arrow keys move it.` });
+    const grip = h('span', { class: 'grip', 'aria-hidden': 'true' });
+    el.append(grip);
+    frame.append(el);
+    const x = { b, face, el };
+    place(el, b);
+    boxes.push(x);
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      select(x);
+      const start = frac(frame, e);
+      const from = [...x.b];
+      const resizing = e.target === grip;
+      track(el, e, (ev) => {
+        const p = frac(frame, ev);
+        if (resizing) x.b = [from[0], from[1], clamp(from[2] + p[0] - start[0], 0.005, 1 - from[0]), clamp(from[3] + p[1] - start[1], 0.005, 1 - from[1])];
+        else x.b = [clamp(from[0] + p[0] - start[0], 0, 1 - from[2]), clamp(from[1] + p[1] - start[1], 0, 1 - from[3]), from[2], from[3]];
+        place(el, x.b);
+      });
+    });
+    el.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 0.02 : 0.005;
+      const k = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        remove(x);
+      } else if (k) {
+        e.preventDefault();
+        x.b = [clamp(x.b[0] + k[0], 0, 1 - x.b[2]), clamp(x.b[1] + k[1], 0, 1 - x.b[3]), x.b[2], x.b[3]];
+        place(el, x.b);
+      }
+    });
+    refresh();
+    return x;
+  };
+  if (frame) {
+    frame.classList.add('drawing');
+    frame.addEventListener('pointerdown', (e) => {
+      if (!img.naturalWidth) return;
+      select(null);
+      const a = frac(frame, e);
+      let x = null;
+      let b = [a[0], a[1], 0, 0];
+      track(frame, e, (ev) => {
+        const p = frac(frame, ev);
+        b = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.abs(p[0] - a[0]), Math.abs(p[1] - a[1])];
+        if (!x && (b[2] > 0.005 || b[3] > 0.005)) x = add(b, false);
+        if (x) {
+          x.b = b;
+          place(x.el, b);
+        }
+      }, (ev) => {
+        if (x && (ev?.type === 'pointercancel' || b[2] < 0.005 || b[3] < 0.005)) remove(x);
+      });
+    });
+  }
+  const rows = (findings) => {
+    list.replaceChildren(
+      ...(findings.length
+        ? findings.map((f) => h('li', { class: f.removable ? '' : 'stays' }, h('b', {}, f.label), ' ', h('span', { class: 'value', translate: 'no' }, f.detail), f.removable ? '' : ' (stays in the copy)'))
+        : [h('li', {}, 'Nothing found that Clean can see in the file’s details.')]),
+    );
+  };
+  invoke('clean_scan', { path })
+    .then((s) => {
+      rows(s.report.findings);
+      credsRow.hidden = !s.report.findings.some((f) => f.kind === 'credentials');
+      (s.private || []).forEach((p) => add(p.rect, false));
+      if (s.faces) {
+        s.faces.forEach((b) => add(b, true));
+        faceNote.textContent = s.faces.length ? `${s.faces.length} face${s.faces.length === 1 ? '' : 's'} found. Check every box: Rotae can miss faces and can box things that are not faces.` : 'No faces found. Rotae can miss faces; look at the picture yourself.';
+      } else if (s.faces_note) faceNote.textContent = s.faces_note;
+    })
+    .catch((e) => {
+      list.replaceChildren(h('li', {}, String(e)));
+      block(String(e));
+    });
+  addEventListener('keydown', (e) => {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !(e.target instanceof HTMLInputElement)) remove(selected);
+  });
+  controls.append(
+    group('What this file gives away', list, h('p', { class: 'hint' }, 'Clean shows what it can find and never claims to have found everything. The copy is read again after saving and is only kept if none of this is left.')),
+    credsRow,
+    ...(frame ? [group('Areas to cover', count, faceNote, h('p', {}, 'Drag on the picture to add an area. Click one to select it: Delete removes it, arrow keys move it, the corner resizes it.'), h('label', {}, 'Faces: ', style)) ] : []),
+  );
+  return () => ({
+    action: {
+      op: 'clean',
+      remove_credentials: credits.checked,
+      boxes: boxes.map((x) => ({ rect: x.b, style: x.face ? style.value : 'fill' })),
+    },
+    title: 'Cleaning',
+  });
 }
 
 /* ------------------------------------------------------------------ trim */
@@ -581,7 +707,7 @@ function sign() {
 }
 
 /* ----------------------------------------------------------------- wiring */
-const tools = { crop, addbg: addBg, redact, trim, pages, sign };
+const tools = { crop, addbg: addBg, redact, trim, pages, sign, clean };
 const getResult = (tools[toolName] || crop)();
 const win = getCurrentWindow();
 

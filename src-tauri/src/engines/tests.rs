@@ -762,10 +762,8 @@ fn yaml_values_stay_as_written() {
 fn pdf_compress_keeps_text_and_shrinks_pictures() {
     use pdfium_render::prelude::*;
     let d = workdir("pdf-compress");
-    if super::addons::tool_path("qpdf").is_none() {
-        eprintln!("qpdf is not installed here: PDF compress test skipped");
-        return;
-    }
+    // the add-on is fetched with the app's own checked downloader into the test cache folder
+    crate::testdir::need_add_on("qpdf", None);
     let src = d.join("Report.pdf");
     {
         let pdfium = super::pdf::pdfium().unwrap();
@@ -832,4 +830,32 @@ fn outputs_mean_the_same_as_the_input() {
     let html = check(std::slice::from_ref(&md), conv("html"));
     let h = std::fs::read_to_string(&html[0]).unwrap();
     assert!(h.contains("Quarterly plan") && h.contains("wheel"), "the words survive: {h}");
+}
+
+/// A free portrait (NASA, public domain: tests/fixtures/NOTICE.txt) has one face and a blank picture has none;
+/// blurring changes the face and nothing far from it.
+#[test]
+fn the_face_finder_finds_the_face_in_a_free_portrait() {
+    crate::testdir::need_add_on("ai", Some(super::ai::YUNET));
+    let portrait = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/portrait.jpg");
+    let img = image::open(&portrait).unwrap();
+    let t = std::time::Instant::now();
+    let found = super::ai::faces(&img).unwrap();
+    eprintln!("faces: {found:?} in {} ms", t.elapsed().as_millis());
+    assert_eq!(found.len(), 1, "one face: {found:?}");
+    let b = found[0];
+    assert!(b[0] > 0.1 && b[2] < 0.95 && b[1] < 0.5 && (b[2] - b[0]) > 0.1, "the box sits on the head: {b:?}");
+    let blank = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(640, 480, image::Rgb([200, 200, 200])));
+    assert!(super::ai::faces(&blank).unwrap().is_empty());
+    let d = workdir("faces");
+    let src = d.join("Portrait.jpg");
+    std::fs::copy(&portrait, &src).unwrap();
+    let out = check(std::slice::from_ref(&src), Action::BlurFaces);
+    let (a, c) = (img.to_rgb8(), image::open(&out[0]).unwrap().to_rgb8());
+    let (w, h) = a.dimensions();
+    let diff = |x: u32, y: u32| a.get_pixel(x, y).0.iter().zip(c.get_pixel(x, y).0).map(|(p, q)| (*p as i32 - q as i32).abs()).sum::<i32>();
+    let (cx, cy) = (((b[0] + b[2]) / 2.0 * w as f32) as u32, ((b[1] + b[3]) / 2.0 * h as f32) as u32);
+    let inside: i32 = (0..20).map(|k| diff(cx + k - 10, cy + k - 10)).sum();
+    assert!(inside > 100, "the face changed");
+    assert!(diff(2, h - 3) + diff(w - 3, h - 3) < 30, "far from the face only JPEG noise changed");
 }

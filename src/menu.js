@@ -88,7 +88,9 @@ const levels = (title) => ({
   ],
 });
 
-const clean = { label: 'Clean', glyph: '⌫', title: 'Removing metadata', action: { op: 'strip_metadata' } };
+const cleanDirect = { label: 'Clean', glyph: '⌫', title: 'Cleaning', action: { op: 'clean' }, keywords: 'metadata exif gps author privacy remove strip' };
+/** One file opens the review window (what it gives away, faces, boxes); several are cleaned straight away. */
+const cleanFor = (multi, ext = 'jpg') => (multi || !['jpg', 'jpeg', 'png', 'webp', 'pdf', 'docx', 'xlsx', 'pptx', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'mp3', 'm4a', 'flac', 'wav', 'ogg', 'opus'].includes(ext) ? cleanDirect : { label: 'Clean', glyph: '⌫', editor: 'clean', keywords: cleanDirect.keywords });
 const merge = (title = 'Merging') => ({ label: 'Merge', glyph: '⊕', title, action: { op: 'merge' } });
 
 function imageMenu(e, multi) {
@@ -116,7 +118,7 @@ function imageMenu(e, multi) {
       { label: 'Add BG', glyph: '▣', editor: 'addbg' },
       { label: 'Redact', glyph: '▬', editor: 'redact' },
     );
-  items.push(clean);
+  items.push(cleanFor(multi, e));
   const center = convert(same(e, 'jpg') ? 'png' : 'jpg');
   const imageExtra = [
     { id: 'ocr', label: 'Copy text', glyph: 'T', def: 0, keywords: 'ocr recognise read text scan', sub: [
@@ -209,7 +211,7 @@ function videoMenu(e, multi) {
     { label: 'Mute', glyph: '∅', title: 'Removing sound', action: { op: 'mute' } },
   ];
   items.push(multi ? merge() : { label: 'Trim', glyph: '✂', editor: 'trim' });
-  items.push(clean);
+  items.push(cleanFor(multi, e));
   items.splice(3, 0, toPhone);
   const extra = [
     { label: 'Resize', glyph: '⤡', def: 0, sub: [1080, 720, 480].map((h) => ({ label: `${h}p`, title: `Resizing to ${h}p`, action: { op: 'resize', value: h } })) },
@@ -240,7 +242,7 @@ function audioMenu(e, multi) {
     },
     multi ? merge() : { label: 'Trim', glyph: '✂', editor: 'trim' },
     toPhone,
-    clean,
+    cleanFor(multi, e),
   ];
   return { center: convert(same(e, 'mp3') ? 'm4a' : 'mp3'), items, extra: [fitSize, speed, cleanAudio, subtitles(false), ...common()] };
 }
@@ -254,7 +256,7 @@ function pdfMenu(multi) {
   items.push(toPhone);
   if (multi) items.push(merge('Merging PDFs'));
   else items.push({ label: 'Pages', glyph: '▤', editor: 'pages', keywords: 'reorder delete remove rotate extract' }, { label: 'Sign', glyph: '✍', editor: 'sign', keywords: 'signature stamp' });
-  items.push({ label: 'Text', glyph: 'T', title: 'Getting text', action: { op: 'pdf_text' }, keywords: 'ocr extract txt scanned' });
+  items.push({ label: 'Text', glyph: 'T', title: 'Getting text', action: { op: 'pdf_text' }, keywords: 'ocr extract txt scanned' }, cleanFor(multi, "pdf"));
   const extra = [
     { label: 'Rotate', glyph: '↻', def: 0, sub: [90, 180, 270].map((d) => ({ label: `${d}°`, title: `Rotating ${d}°`, action: { op: 'rotate', deg: d } })) },
     { label: 'Page numbers', glyph: '№', title: 'Numbering pages', action: { op: 'page_numbers' } },
@@ -274,6 +276,7 @@ function officeMenu(e) {
   if (words) items.push({ ...to('txt', 'Text'), glyph: 'T' });
   if (e !== 'docx' && words) items.push({ ...to('docx', 'DOCX'), glyph: 'W' });
   if (e === 'docx') items.push({ ...to('md', 'Markdown'), glyph: 'M' });
+  if (['docx', 'xlsx', 'pptx'].includes(e)) items.push(cleanFor(false, e));
   return { center: to('pdf'), items, extra: common() };
 }
 

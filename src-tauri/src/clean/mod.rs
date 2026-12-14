@@ -1,0 +1,291 @@
+//! Clean: shows what a file gives away and writes a copy without it. After writing, the copy is read
+//! again with the same reader and the removable findings must be gone ("proof"); anything that stays is
+//! listed as such. It never claims to have found everything.
+
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+mod av;
+mod office;
+mod pdf;
+mod pic;
+pub mod rules;
+
+/// Largest file this reads into memory (pictures, documents); larger ones are refused, not guessed at.
+pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Finding {
+    /// location, device, person, time, software, comment, revision, hidden, attachment, thumbnail, credentials, other
+    pub kind: String,
+    /// Plain words: "GPS position", "Author".
+    pub label: String,
+    /// The value, shortened.
+    pub detail: String,
+    /// False for what this version cannot remove (it is shown, and stays in the copy).
+    pub removable: bool,
+}
+
+pub(crate) fn f(kind: &str, label: &str, detail: impl Into<String>, removable: bool) -> Finding {
+    let mut d: String = detail.into();
+    if d.chars().count() > 120 {
+        d = d.chars().take(117).collect::<String>() + "...";
+    }
+    Finding { kind: kind.into(), label: label.into(), detail: d, removable }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Report {
+    pub format: String,
+    pub findings: Vec<Finding>,
+}
+
+/// An area of a picture to cover: [left, top, width, height] as fractions of the picture as it is shown.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct CoverBox {
+    pub rect: [f64; 4],
+    /// "fill" (solid, cannot be undone), or for faces only "mosaic" or "blur" (can sometimes be partly undone).
+    #[serde(default)]
+    pub style: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct Options {
+    /// Content Credentials (C2PA) are removed only when asked (and always when the picture itself is changed,
+    /// because their signature would no longer fit).
+    #[serde(default)]
+    pub remove_credentials: bool,
+    #[serde(default)]
+    pub boxes: Vec<CoverBox>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Done {
+    pub output: PathBuf,
+    /// What was found in the original.
+    pub before: Report,
+    /// What the copy still gives away when read again (never contains what was removed).
+    pub after: Report,
+    /// What was removed, one line each.
+    pub removed: Vec<Finding>,
+    /// Faces the face finder still sees in the copy (None: not checked, the add-on is missing or it is no picture).
+    pub faces_left: Option<usize>,
+    /// QR codes with private data the rules still find in the copy (None: no picture was changed).
+    pub private_left: Option<usize>,
+}
+
+/// What the review window shows before anything is written.
+#[derive(Serialize, Clone, Debug)]
+pub struct Scan {
+    pub report: Report,
+    /// Faces found, as cover boxes (fractions, a little wider than the face); None when this cannot be checked.
+    pub faces: Option<Vec<[f64; 4]>>,
+    /// Why faces were not looked for, in plain words.
+    pub faces_note: Option<String>,
+    /// Pictures can be covered in this window.
+    pub picture: bool,
+    /// Private data found in the picture by rules (QR codes of banks, mail, phones), as cover boxes.
+    pub private: Vec<PrivateBox>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct PrivateBox {
+    pub rect: [f64; 4],
+    pub label: String,
+}
+
+/// QR codes in a picture that hold a bank account, a mail address, a phone number or similar, with the area they fill
+/// (a little wider than the code, so its quiet border goes too).
+fn qr_boxes(img: &::image::DynamicImage) -> Vec<PrivateBox> {
+    use ::image::imageops;
+    let gray = img.to_luma8();
+    let mut out = Vec::new();
+    for scale in [1.0f32, 0.5, 0.25] {
+        let g = if scale < 1.0 {
+            imageops::resize(&gray, (gray.width() as f32 * scale) as u32, (gray.height() as f32 * scale) as u32, imageops::FilterType::Triangle)
+        } else {
+            gray.clone()
+        };
+        if g.width() < 21 || g.height() < 21 {
+            break;
+        }
+        let (gw, gh) = (g.width() as f64, g.height() as f64);
+        let mut prep = rqrr::PreparedImage::prepare(g);
+        for grid in prep.detect_grids() {
+            let Ok((_, text)) = grid.decode() else { continue };
+            let Some(label) = rules::qr_kind(&text) else { continue };
+            let xs = grid.bounds.map(|p| p.x as f64);
+            let ys = grid.bounds.map(|p| p.y as f64);
+            let (x0, x1) = (xs.iter().cloned().fold(f64::MAX, f64::min), xs.iter().cloned().fold(f64::MIN, f64::max));
+            let (y0, y1) = (ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max));
+            let pad = 0.08 * (x1 - x0).max(y1 - y0);
+            let (l, t) = (((x0 - pad) / gw).max(0.0), ((y0 - pad) / gh).max(0.0));
+            let (r, b) = (((x1 + pad) / gw).min(1.0), ((y1 + pad) / gh).min(1.0));
+            out.push(PrivateBox { rect: [l, t, r - l, b - t], label: label.to_string() });
+        }
+        if !out.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
+pub fn is_picture(p: &Path) -> bool {
+    matches!(ext(p).as_str(), "jpg" | "jpeg" | "png" | "webp")
+}
+
+pub fn scan(p: &Path) -> Result<Scan> {
+    let mut report = read(p)?;
+    let (mut faces, mut faces_note, mut private) = (None, None, Vec::new());
+    if is_picture(p) {
+        if let Ok(im) = crate::engines::image::open(p) {
+            private = qr_boxes(&im);
+            for b in &private {
+                report.findings.push(f("private", &b.label, "in the picture; covered when you save", true));
+            }
+        }
+        match crate::engines::addons::tool_file("ai", crate::engines::ai::YUNET).filter(|_| crate::engines::addons::tool_path("ai").is_some()) {
+            None => faces_note = Some("Faces are not looked for: the AI add-on is not installed (Settings, Add-ons).".into()),
+            Some(_) => match crate::engines::image::open(p).and_then(|i| crate::engines::ai::faces(&i)) {
+                Ok(v) => faces = Some(v.iter().map(widen).collect()),
+                Err(e) => faces_note = Some(format!("Faces could not be looked for: {e}")),
+            },
+        }
+    }
+    Ok(Scan { report, faces, faces_note, picture: is_picture(p), private })
+}
+
+/// A face box [left, top, right, bottom] as a cover box [x, y, w, h], with room around the face for hair and chin.
+fn widen(b: &[f32; 4]) -> [f64; 4] {
+    let (w, h) = ((b[2] - b[0]) as f64, (b[3] - b[1]) as f64);
+    let (px, py) = (w * 0.2, h * 0.25);
+    let x0 = (b[0] as f64 - px).max(0.0);
+    let y0 = (b[1] as f64 - py).max(0.0);
+    let x1 = (b[2] as f64 + px).min(1.0);
+    let y1 = (b[3] as f64 + py).min(1.0);
+    [x0, y0, x1 - x0, y1 - y0]
+}
+
+/// The picture with the boxes drawn on it, written to `to` in its own format.
+fn cover(src: &Path, boxes: &[CoverBox], to: &Path) -> Result<()> {
+    use crate::engines::image as img;
+    let im = img::open(src)?;
+    let (w, h) = (im.width(), im.height());
+    let mut rgba = im.to_rgba8();
+    for b in boxes {
+        if !b.rect.iter().all(|v| v.is_finite()) {
+            bail!("a box has no usable size");
+        }
+        let (x0, y0, x1, y1) = img::pixel_box(&b.rect, w as f64, h as f64);
+        match b.style.as_str() {
+            "mosaic" | "blur" => crate::engines::ai::pixelate(&mut rgba, x0, y0, x1 - x0, y1 - y0),
+            _ => {
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        rgba.put_pixel(x, y, ::image::Rgba([0, 0, 0, 255]));
+                    }
+                }
+            }
+        }
+    }
+    img::save(&::image::DynamicImage::ImageRgba8(rgba), to, &img::keep_fmt(src), 95)
+}
+fn ext(p: &Path) -> String {
+    p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
+}
+
+pub fn supported(p: &Path) -> bool {
+    matches!(
+        ext(p).as_str(),
+        "jpg" | "jpeg" | "png" | "webp" | "pdf" | "docx" | "xlsx" | "pptx" | "mp4" | "m4v" | "mov" | "mkv" | "webm" | "mp3" | "m4a" | "flac" | "wav" | "ogg" | "opus"
+    )
+}
+
+fn load(p: &Path) -> Result<Vec<u8>> {
+    let len = std::fs::metadata(p)?.len();
+    if len > MAX_BYTES {
+        bail!("the file is larger than {} MB, which Clean does not read", MAX_BYTES >> 20);
+    }
+    Ok(std::fs::read(p)?)
+}
+
+pub fn read(p: &Path) -> Result<Report> {
+    match ext(p).as_str() {
+        "jpg" | "jpeg" | "png" | "webp" => pic::read(&load(p)?),
+        "pdf" => pdf::read(&load(p)?),
+        "docx" | "xlsx" | "pptx" => office::read(&load(p)?),
+        e if supported(p) && !e.is_empty() => av::read(p),
+        _ => bail!("Clean does not know this kind of file yet"),
+    }
+}
+
+/// Writes a clean copy next to the original and proves it by reading the copy again.
+pub fn clean(p: &Path, o: &Options) -> Result<Done> {
+    let before = read(p)?;
+    let out = crate::naming::out_path(p, Some("Clean"), &ext(p));
+    let mut o = o.clone();
+    let covered = !o.boxes.is_empty() && is_picture(p);
+    if covered {
+        o.remove_credentials = true;
+    }
+    let o = &o;
+    let result = (|| -> Result<()> {
+        match ext(p).as_str() {
+            "jpg" | "jpeg" | "png" | "webp" if covered => {
+                let tmp = crate::naming::temp_file(&ext(p));
+                let r = cover(p, &o.boxes, &tmp).and_then(|_| Ok(std::fs::write(&out, pic::clean(&load(&tmp)?, o)?)?));
+                let _ = std::fs::remove_file(&tmp);
+                r?
+            }
+            "jpg" | "jpeg" | "png" | "webp" => std::fs::write(&out, pic::clean(&load(p)?, o)?)?,
+            "pdf" => std::fs::write(&out, pdf::clean(&load(p)?)?)?,
+            "docx" | "xlsx" | "pptx" => std::fs::write(&out, office::clean(&load(p)?)?)?,
+            _ => av::clean(p, &out)?,
+        }
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&out);
+        return Err(e);
+    }
+    let after = match read(&out) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = std::fs::remove_file(&out);
+            bail!("the clean copy could not be read again, so it was not kept: {e}");
+        }
+    };
+    // the proof: nothing removable that the user chose to remove may still be in the copy
+    let wanted = |x: &Finding| x.removable && (x.kind != "credentials" || o.remove_credentials);
+    let left: Vec<_> = after.findings.iter().filter(|x| wanted(x)).collect();
+    if !left.is_empty() {
+        let names = left.iter().map(|x| x.label.clone()).collect::<Vec<_>>().join(", ");
+        let _ = std::fs::remove_file(&out);
+        bail!("the copy still held: {names}; it was not kept");
+    }
+    let removed = before.findings.iter().filter(|x| wanted(x)).cloned().collect();
+    // faces still to be seen in a copy that was covered (only when the face model is here)
+    let faces_left = if covered && crate::engines::addons::tool_file("ai", crate::engines::ai::YUNET).is_some() {
+        crate::engines::image::open(&out).and_then(|i| crate::engines::ai::faces(&i)).ok().map(|v| v.len())
+    } else {
+        None
+    };
+    let private_left = if covered { crate::engines::image::open(&out).ok().map(|i| qr_boxes(&i).len()) } else { None };
+    Ok(Done { output: out, before, after, removed, faces_left, private_left })
+}
+
+/// What the review window shows: what the file gives away, and the faces found. Reads only the one file.
+#[tauri::command]
+pub async fn clean_scan(window: tauri::WebviewWindow, path: String) -> Result<Scan, String> {
+    // an editor window may read only the file it was opened for
+    let own = window.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "path").map(|(_, v)| v.into_owned()));
+    if own.as_deref() != Some(path.as_str()) {
+        return Err("this window can only look at its own file".into());
+    }
+    let p = std::path::PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || scan(&p).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests;

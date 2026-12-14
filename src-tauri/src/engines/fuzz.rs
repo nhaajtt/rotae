@@ -136,8 +136,7 @@ fn unpack_limits_are_what_the_changelog_says() {
 
 #[test]
 fn unpacking_stops_when_a_folder_grows_past_the_limits() {
-    let dir = std::env::temp_dir().join(format!("rotae-unpack-limit-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::testdir::TestDir::new("unpack-limit");
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     for i in 0..5 {
         std::fs::write(dir.join("sub").join(format!("f{i}")), vec![1u8; 100]).unwrap();
@@ -145,5 +144,4 @@ fn unpacking_stops_when_a_folder_grows_past_the_limits() {
     assert!(files::unpack_overrun(&dir, 10_000, 100).is_none(), "5 small files are fine");
     assert!(files::unpack_overrun(&dir, 499, 100).unwrap().contains("unpacks to more than"), "500 bytes pass a 499 byte limit");
     assert!(files::unpack_overrun(&dir, 10_000, 4).unwrap().contains("holds more than 4 files"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
