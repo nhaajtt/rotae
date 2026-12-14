@@ -665,7 +665,7 @@ impl<'a> Walker<'a> {
                 best.map(|x| x.1).unwrap_or(e)
             };
             let (nlo, nhi) = (f(lo, hi), f(hi, lo));
-            if nhi < nlo + 1e-6 {
+            if hi - lo > 1e-6 && nhi < nlo + 1e-6 {
                 return None;
             }
             if (nlo - lo).abs() > 1e-9 || (nhi - hi).abs() > 1e-9 {

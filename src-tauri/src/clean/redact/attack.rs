@@ -899,3 +899,79 @@ fn a_font_kind_that_cannot_be_cut_makes_the_page_a_picture() {
         assert!(o.pages.iter().all(|p| matches!(&p.kind, Kind::Picture { reason } if reason.contains("cannot be cut"))), "{:?}", o.pages);
     }
 }
+
+/// Two sheets of twelve pages, the originals and the copies, for looking at. Run with `SHEETS_DIR` set:
+/// `cargo test --lib sheets -- --ignored`.
+#[test]
+#[ignore]
+fn sheets_of_twelve_pages() {
+    use pdfium_render::prelude::*;
+    let Ok(dir) = std::env::var("SHEETS_DIR") else { return };
+    type Make = fn(&str) -> Spec;
+    let kinds: [(&str, Make, &str); 12] = [
+        ("word-like", s_plain, "WILHELM"),
+        ("word-like", s_plain, "ABI"),
+        ("tex-like", s_tex, "HOFFMANN"),
+        ("tex-like twenty lines", s_twenty_tex, "NGUYEN"),
+        ("table", s_table_col, "KOWALSKI"),
+        ("table right", s_table_right, "FERNANDEZ"),
+        ("letter", s_twice, "MUELLER"),
+        ("letter", s_thrice, "SCHMIDT"),
+        ("centred title", s_centred, "ANDERSEN"),
+        ("centred title", s_two_centred_same, "LI"),
+        ("form", s_columns_three, "BERGSTROM"),
+        ("form", s_twenty_places, "OKAFOR"),
+    ];
+    let (cw, ch) = (306u32, 396u32);
+    let mut sheet = [::image::RgbImage::from_pixel(cw * 4, ch * 3, ::image::Rgb([200, 200, 200])), ::image::RgbImage::from_pixel(cw * 4, ch * 3, ::image::Rgb([200, 200, 200]))];
+    let mut whole = 0;
+    for (i, (name, f, w)) in kinds.iter().enumerate() {
+        let spec = f(w);
+        let before = build_spec(&spec);
+        let o = redact(&before, &requests(&spec)).unwrap_or_else(|e| panic!("{e}"));
+        for p in &o.pages {
+            match &p.kind {
+                Kind::Text { lines_covered_whole, .. } => whole += lines_covered_whole,
+                Kind::Picture { reason } => println!("{name}: picture: {reason}"),
+            }
+        }
+        for (k, bytes) in [&before, &o.pdf].into_iter().enumerate() {
+            let pdfium = crate::engines::pdf::pdfium().unwrap();
+            let d = pdfium.load_pdf_from_byte_slice(bytes, None).unwrap();
+            let page = d.pages().get(0).unwrap();
+            let bmp = page.render_with_config(&PdfRenderConfig::new().set_target_width(cw as i32).set_maximum_height(ch as i32)).unwrap();
+            let img = bmp.as_image().unwrap().to_rgb8();
+            let (x, y) = ((i as u32 % 4) * cw, (i as u32 / 4) * ch);
+            for (px, py, c) in img.enumerate_pixels() {
+                if x + px < cw * 4 && y + py < ch * 3 {
+                    sheet[k].put_pixel(x + px, y + py, *c);
+                }
+            }
+        }
+    }
+    println!("lines covered whole over the twelve pages: {whole}");
+    std::fs::create_dir_all(&dir).unwrap();
+    sheet[0].save(std::path::Path::new(&dir).join("before.png")).unwrap();
+    sheet[1].save(std::path::Path::new(&dir).join("after.png")).unwrap();
+}
+
+/// With the checks of the tool on (the copy is drawn and compared with the original, the letters on the changed
+/// lines are counted), no page of any surrounding may turn into a picture: that would be a layout that the tool
+/// itself finds wrong.
+#[test]
+fn with_the_checks_on_no_page_becomes_a_picture() {
+    let list: Vec<String> = words40().into_iter().step_by(5).collect();
+    let mut bad = Vec::new();
+    for s in surroundings() {
+        for w in &list {
+            let Some(spec) = spec_if_fits(&s, w) else { continue };
+            let o = redact(&build_spec(&spec), &requests(&spec)).unwrap_or_else(|e| panic!("{e}"));
+            for p in &o.pages {
+                if let Kind::Picture { reason } = &p.kind {
+                    bad.push(format!("{} / {w}: {reason}", s.name));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} pages became pictures:\n{}", bad.len(), bad.iter().take(30).cloned().collect::<Vec<_>>().join("\n"));
+}
