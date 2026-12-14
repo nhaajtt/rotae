@@ -242,6 +242,157 @@ fn phone_hits(t: &str, out: &mut Vec<Hit>) {
     }
 }
 
+// --- numbers and secrets named by the words next to them ---------------------------------------------------------
+
+/// Lowercase, without tone marks, "đ" as "d", only letters and digits of the plain alphabet: "Mật khẩu:" becomes "matkhau".
+fn fold(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    s.nfd().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).flat_map(char::to_lowercase).map(|c| if c == 'đ' { 'd' } else { c }).filter(char::is_ascii_alphanumeric).collect()
+}
+
+fn edit_distance_at_most_one(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let i = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    if a.len() == b.len() {
+        // one letter changed, or two neighbouring letters swapped
+        let rest = a[i + 1..].iter().zip(&b[i + 1..]).all(|(x, y)| x == y);
+        return i == a.len() || rest || (i + 1 < a.len() && a[i] == b[i + 1] && a[i + 1] == b[i] && a[i + 2..] == b[i + 2..]);
+    }
+    let (long, short) = if a.len() > b.len() { (&a, &b) } else { (&b, &a) };
+    long[i + 1..] == short[i..]
+}
+
+/// A label word matches when it is the same without tone marks, or one letter off for words of four letters or more
+/// (a reader that gets one letter wrong must not lose the number behind its label).
+fn label_word(key: &str, label: &str) -> bool {
+    key == label || (label.len() >= 4 && key.len() >= 4 && edit_distance_at_most_one(key, label))
+}
+
+struct Word {
+    range: Range<usize>,
+    key: String,
+}
+
+fn words(t: &str) -> Vec<Word> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in t.char_indices().chain(std::iter::once((t.len(), ' '))) {
+        let cut = c.is_whitespace() || c == ':' || c == '=';
+        if cut {
+            if let Some(s) = start.take() {
+                out.push(Word { range: s..i, key: fold(&t[s..i]) });
+            }
+            if c == ':' || c == '=' {
+                out.push(Word { range: i..i + 1, key: String::new() });
+            }
+        } else if start.is_none() {
+            start = Some(i);
+        }
+    }
+    out
+}
+
+#[derive(Clone, Copy)]
+enum Value {
+    Digits(usize, usize),
+    Secret,
+}
+
+/// (kind, label words as phrases, what follows)
+const LABELS: &[(&str, &[&[&str]], Value)] = &[
+    (
+        "phone number",
+        &[&["phone"], &["tel"], &["telephone"], &["mobile"], &["cell"], &["fax"], &["sdt"], &["dien", "thoai"], &["dtdd"], &["hotline"], &["zalo"], &["call"], &["goi"]],
+        Value::Digits(8, 12),
+    ),
+    ("social security number (US)", &[&["ssn"], &["social", "security"]], Value::Digits(9, 9)),
+    ("citizen identity number (Vietnam)", &[&["cccd"], &["cmnd"], &["cmt"], &["can", "cuoc"], &["chung", "minh"], &["dinh", "danh"]], Value::Digits(9, 12)),
+    (
+        "bank account number",
+        &[&["so", "tai", "khoan"], &["tai", "khoan"], &["stk"], &["account", "number"], &["account", "no"], &["acct"], &["routing", "number"], &["so", "tk"]],
+        Value::Digits(6, 19),
+    ),
+    ("payment card number", &[&["card", "number"], &["so", "the"], &["the", "tin", "dung"], &["credit", "card"], &["debit", "card"]], Value::Digits(13, 19)),
+    ("password", &[&["password"], &["passwd"], &["passcode"], &["pwd"], &["pin"], &["mat", "khau"], &["mk"]], Value::Secret),
+];
+
+const FILLER: &[&str] = &["la", "is", "no", "number", "so", "of", "cua", "wifi", "to", "the", "my", "toi", "nha"];
+
+/// The digits that start at `from` (single spaces, dashes and dots inside), if they start a word.
+fn digits_at(t: &str, from: usize) -> Option<(Range<usize>, usize)> {
+    let b = t.as_bytes();
+    if from >= b.len() || !b[from].is_ascii_digit() || (from > 0 && is_word_byte(b[from - 1])) {
+        return None;
+    }
+    let (mut j, mut n) = (from, 0);
+    while j < b.len() && j - from < 30 {
+        if b[j].is_ascii_digit() {
+            n += 1;
+            j += 1;
+        } else if matches!(b[j], b' ' | b'-' | b'.') && j + 1 < b.len() && b[j + 1].is_ascii_digit() {
+            j += 1;
+        } else {
+            break;
+        }
+    }
+    (j >= b.len() || !is_word_byte(b[j])).then_some((from..j, n))
+}
+
+/// Numbers and passwords that a nearby word names ("phone", "SSN", "Số tài khoản", "Mật khẩu wifi"), compared without
+/// tone marks and with one wrong letter allowed. Only what follows the label is covered.
+fn labelled_hits(t: &str, out: &mut Vec<Hit>) {
+    let w = words(t);
+    for i in 0..w.len() {
+        for (kind, phrases, value) in LABELS {
+            for phrase in phrases.iter() {
+                if i + phrase.len() > w.len() || !phrase.iter().enumerate().all(|(k, p)| label_word(&w[i + k].key, p)) {
+                    continue;
+                }
+                let (mut j, mut skipped, mut sep) = (i + phrase.len(), 0, false);
+                let digits_kind = matches!(value, Value::Digits(..));
+                while j < w.len() && skipped < if digits_kind { 5 } else { 3 } {
+                    let k = &w[j].key;
+                    if k.is_empty() {
+                        sep |= matches!(&t[w[j].range.clone()], ":" | "=");
+                    } else if FILLER.contains(&k.as_str()) || (digits_kind && k.bytes().all(|c| c.is_ascii_lowercase())) {
+                        sep |= matches!(k.as_str(), "la" | "is");
+                    } else {
+                        break;
+                    }
+                    j += 1;
+                    skipped += 1;
+                }
+                let Some(v) = w.get(j) else { continue };
+                match *value {
+                    Value::Digits(lo, hi) => {
+                        if let Some((r, n)) = digits_at(t, v.range.start) {
+                            if (lo..=hi).contains(&n) && (*kind != "social security number (US)" || (n == 9 && ssn_digits_ok(&t[r.clone()]))) {
+                                out.push(Hit { kind, range: r });
+                            }
+                        }
+                    }
+                    Value::Secret => {
+                        let raw = t[v.range.clone()].trim_end_matches(['.', ',', ';', ')', '"', '\'']).trim_start_matches(['(', '"', '\'']);
+                        let start = v.range.start + (t[v.range.clone()].len() - t[v.range.clone()].trim_start_matches(['(', '"', '\'']).len());
+                        let mixed = raw.chars().any(|c| c.is_ascii_digit()) || raw.chars().any(|c| c.is_ascii_punctuation());
+                        if sep && raw.chars().count() >= 4 && mixed && !raw.chars().any(char::is_whitespace) {
+                            out.push(Hit { kind, range: start..start + raw.len() });
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn ssn_digits_ok(s: &str) -> bool {
+    let d: String = s.chars().filter(char::is_ascii_digit).collect();
+    d.len() == 9 && ssn_ok(d[..3].parse().unwrap_or(0), d[3..5].parse().unwrap_or(0), d[5..].parse().unwrap_or(0))
+}
+
 /// Every private-data hit in a text, ordered, without overlaps (the more certain kind wins).
 pub fn find(t: &str) -> Vec<Hit> {
     let mut hits: Vec<Hit> = Vec::new();
@@ -287,6 +438,7 @@ pub fn find(t: &str) -> Vec<Hit> {
     token_hits(t, &mut hits);
     email_hits(t, &mut hits);
     phone_hits(t, &mut hits);
+    labelled_hits(t, &mut hits);
     // keep the first of overlapping hits (cards and identity numbers were added before phones)
     hits.sort_by_key(|h| (h.range.start, std::cmp::Reverse(h.range.end)));
     let mut out: Vec<Hit> = Vec::new();
@@ -620,6 +772,46 @@ mod tests {
         );
         assert!(recall >= 0.97, "recall {recall}");
         assert!(precision >= 0.95, "precision {precision}");
+    }
+
+    #[test]
+    fn numbers_and_passwords_named_by_a_word_next_to_them() {
+        let one = |t: &str| {
+            let h = find(t);
+            assert_eq!(h.len(), 1, "{t}: {h:?}");
+            (h[0].kind, t[h[0].range.clone()].to_string())
+        };
+        assert_eq!(one("Phone: 4155552671"), ("phone number", "4155552671".into()));
+        assert_eq!(one("Số điện thoại: 38251234"), ("phone number", "38251234".into()));
+        assert_eq!(one("So dien thoai ban cua co ay: 0243 825 1234").0, "phone number");
+        assert_eq!(one("My social security number is 123456789."), ("social security number (US)", "123456789".into()));
+        assert_eq!(one("SSN 123 45 6789").0, "social security number (US)");
+        assert_eq!(one("Số CMND cũ của tôi là 012345678, cấp năm 2010.").0, "citizen identity number (Vietnam)");
+        assert_eq!(one("CCCD: 999 3 11 123456").0, "citizen identity number (Vietnam)");
+        assert_eq!(one("Số tài khoản: 1234567890123").0, "bank account number");
+        assert_eq!(one("Mật khẩu wifi: Xk9#ab12").0, "password");
+        assert_eq!(one("Wifi password: Mango42x"), ("password", "Mango42x".into()));
+        // marks missing, or one letter wrong: the label still counts
+        assert_eq!(one("Mat khau wifi: Xk9#ab12").0, "password");
+        assert_eq!(one("Mat khdu wifi: Xk9#ab12").0, "password");
+        assert_eq!(one("So tai khoan: 1234567890123").0, "bank account number");
+        assert_eq!(one("So tai khoar: 1234567890123").0, "bank account number");
+        assert_eq!(one("Phome: 4155552671").0, "phone number");
+        // honest text stays quiet: the word without a number, or a number without the word
+        for t in [
+            "Please change your password every three months.",
+            "Hãy đổi mật khẩu định kỳ ba tháng một lần.",
+            "Call the front desk if the room is not ready.",
+            "Password: reset",
+            "Order 4155552671 shipped",
+            "The pin is on the map at 4155552671 metres",
+            "Số điện thoại và địa chỉ xin đến trực tiếp.",
+            "Account number 12345",
+            "SSN 000-12-3456",
+            "SSN: 666451234",
+        ] {
+            assert!(find(t).is_empty(), "{t}: {:?}", find(t));
+        }
     }
 
     #[test]

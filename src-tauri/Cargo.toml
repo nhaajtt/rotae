@@ -18,6 +18,7 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 anyhow = "1"
+unicode-normalization = "0.1" # tone marks off words, so a label without marks still matches
 image = "0.25"
 moxcms = "0.8"
 webp = "0.3"

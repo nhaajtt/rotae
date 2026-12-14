@@ -161,10 +161,21 @@ fn text_boxes(img: &::image::DynamicImage) -> Result<(Vec<PrivateBox>, usize)> {
     let mut unsure = 0;
     for line in ocr::read(&rgb)? {
         unsure += usize::from(line.score < 0.8);
-        for (hit, looks) in rules::find_read(&line.text) {
-            let (from, to) = (line.text[..hit.range.start].chars().count(), line.text[..hit.range.end].chars().count());
-            let label = if looks { format!("Looks like a {}", hit.kind) } else { format!("{}{}", hit.kind[..1].to_uppercase(), &hit.kind[1..]) };
-            out.push(PrivateBox { rect: line.span(from, to, 2.0, w, h), label });
+        let readings = std::iter::once((line.text.as_str(), false)).chain(line.alt.as_ref().map(|a| (a.0.as_str(), true)));
+        for (text, alt) in readings {
+            for (hit, looks) in rules::find_read(text) {
+                let (from, to) = (text[..hit.range.start].chars().count(), text[..hit.range.end].chars().count());
+                let label = if looks { format!("Looks like a {}", hit.kind) } else { format!("{}{}", hit.kind[..1].to_uppercase(), &hit.kind[1..]) };
+                let rect = if alt { line.span_alt(from, to, 2.0, w, h) } else { line.span(from, to, 2.0, w, h) };
+                // the same thing found in both readings is one box
+                let overlaps = |a: &[f64; 4], b: &[f64; 4]| {
+                    let (x0, y0, x1, y1) = (a[0].max(b[0]), a[1].max(b[1]), (a[0] + a[2]).min(b[0] + b[2]), (a[1] + a[3]).min(b[1] + b[3]));
+                    (x1 - x0).max(0.0) * (y1 - y0).max(0.0) >= 0.5 * (a[2] * a[3]).min(b[2] * b[3])
+                };
+                if !out.iter().any(|o: &PrivateBox| overlaps(&o.rect, &rect)) {
+                    out.push(PrivateBox { rect, label });
+                }
+            }
         }
     }
     Ok((out, unsure))

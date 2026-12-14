@@ -4697,6 +4697,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "toml 1.2.3+spec-1.1.0",
+ "unicode-normalization",
  "vtracer",
  "webp",
  "windows 0.62.2",

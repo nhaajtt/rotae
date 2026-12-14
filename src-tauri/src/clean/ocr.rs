@@ -30,6 +30,9 @@ pub struct Line {
     pub xs: Vec<f32>,
     /// How much of the line one step of the reader covers (a fraction of its length).
     pub step: f32,
+    /// The line as the other reader wrote it (text, positions, step): both readings are searched, so a letter one of them gets
+    /// wrong in a number does not lose the number.
+    pub alt: Option<(String, Vec<f32>, f32)>,
 }
 
 impl Line {
@@ -37,12 +40,24 @@ impl Line {
     /// of a letter each) on both sides, as fractions of the picture: [left, top, width, height]. A line that was read
     /// turned, or a range outside it, gives the whole line.
     pub fn span(&self, from: usize, to: usize, margin: f32, w: u32, h: u32) -> [f64; 4] {
-        if self.xs.is_empty() || from >= to || to > self.xs.len() {
+        self.span_in(&self.xs, self.step, from, to, margin, w, h)
+    }
+
+    /// Like `span`, for the characters of the other reading (`alt`).
+    pub fn span_alt(&self, from: usize, to: usize, margin: f32, w: u32, h: u32) -> [f64; 4] {
+        match &self.alt {
+            Some((_, xs, step)) => self.span_in(xs, *step, from, to, margin, w, h),
+            None => self.rect(w, h),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn span_in(&self, xs: &[f32], step: f32, from: usize, to: usize, margin: f32, w: u32, h: u32) -> [f64; 4] {
+        if xs.is_empty() || from >= to || to > xs.len() {
             return self.rect(w, h);
         }
-        let step = self.step;
-        let a = (self.xs[from] - step * (margin + 1.0)).clamp(0.0, 1.0);
-        let b = (self.xs[to - 1] + step * (margin + 2.0)).clamp(0.0, 1.0);
+        let a = (xs[from] - step * (margin + 1.0)).clamp(0.0, 1.0);
+        let b = (xs[to - 1] + step * (margin + 2.0)).clamp(0.0, 1.0);
         let at = |t: f32| {
             let top = [self.quad[0][0] + (self.quad[1][0] - self.quad[0][0]) * t, self.quad[0][1] + (self.quad[1][1] - self.quad[0][1]) * t];
             let bot = [self.quad[3][0] + (self.quad[2][0] - self.quad[3][0]) * t, self.quad[3][1] + (self.quad[2][1] - self.quad[3][1]) * t];
@@ -496,20 +511,22 @@ pub fn read(img: &RgbImage) -> Result<Vec<Line>> {
     let mut out = Vec::new();
     for b in find_boxes(img)? {
         let Some(crop) = cut_out(img, &b) else { continue };
-        let mut got = recognise(&crop)?;
-        // the Latin reader cannot write most Vietnamese letters: where the second reader wrote one, its line is taken
-        if let Ok(g2) = recognise_g2(&crop) {
-            if has_letter_only_g2_writes(&g2.0) {
-                got = g2;
-            }
-        }
+        let latin = recognise(&crop)?;
+        // the Latin reader cannot write most Vietnamese letters: where the second reader wrote one, its line is the one shown,
+        // and the other reading is kept to search as well
+        let (got, other) = match recognise_g2(&crop) {
+            Ok(g2) if has_letter_only_g2_writes(&g2.0) => (g2, Some(latin)),
+            Ok(g2) => (latin, Some(g2)),
+            Err(_) => (latin, None),
+        };
         let (text, score, xs, step) = got;
         // a line read turned has its characters along the other side: give its whole box
         let turned = {
             let d = |a: P, c: P| (a[0] - c[0]).hypot(a[1] - c[1]);
             d(b[0], b[3]) / d(b[0], b[1]).max(1.0) >= 1.5
         };
-        out.push(Line { text, quad: b, score, xs: if turned { Vec::new() } else { xs }, step });
+        let alt = other.map(|(t, _, x, st)| (t, if turned { Vec::new() } else { x }, st));
+        out.push(Line { text, quad: b, score, xs: if turned { Vec::new() } else { xs }, step, alt });
     }
     Ok(out)
 }
@@ -609,5 +626,50 @@ mod tests {
             res.insert(p.file_name().unwrap().to_string_lossy().into_owned(), lines.into());
         }
         std::fs::write(outp, serde_json::to_string(&res).unwrap()).unwrap();
+    }
+
+    /// Reads every picture of a folder (truth.json lists the secret in each) and writes one line per picture: the file,
+    /// then every kind of hit with "covers" when it lies on the secret and "elsewhere" when not. For the report on hits and
+    /// false alarms per rule. ROTAE_RULES_PICS: the folder; ROTAE_RULES_OUT: the file to write.
+    #[test]
+    #[ignore]
+    fn rules_on_pictures() {
+        need();
+        let (dir, outp) = (std::env::var("ROTAE_RULES_PICS").unwrap(), std::env::var("ROTAE_RULES_OUT").unwrap());
+        let truth: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(format!("{dir}/truth.json")).unwrap()).unwrap();
+        let key = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_uppercase();
+        let close = |a: &str, b: &str| {
+            let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+            if a.len().abs_diff(b.len()) > 2 {
+                return false;
+            }
+            let mut p: Vec<usize> = (0..=b.len()).collect();
+            for (i, x) in a.iter().enumerate() {
+                let mut c = vec![i + 1];
+                for (j, y) in b.iter().enumerate() {
+                    c.push((p[j + 1] + 1).min(c[j] + 1).min(p[j] + usize::from(x != y)));
+                }
+                p = c;
+            }
+            p[b.len()] <= 2
+        };
+        let mut out = String::new();
+        for t in truth {
+            let file = t["file"].as_str().unwrap();
+            let secret = key(t["secret"].as_str().unwrap());
+            let img = image::open(format!("{dir}/{file}")).unwrap().to_rgb8();
+            let mut found = Vec::new();
+            for line in read(&img).unwrap() {
+                for text in std::iter::once(line.text.as_str()).chain(line.alt.as_ref().map(|a| a.0.as_str())) {
+                    for (hit, looks) in crate::clean::rules::find_read(text) {
+                        let h = key(&text[hit.range.clone()]);
+                        let covers = !secret.is_empty() && (h.contains(&secret) || close(&h, &secret));
+                        found.push(format!("{}{}:{}", hit.kind, if looks { " (looks like)" } else { "" }, if covers { "covers" } else { "elsewhere" }));
+                    }
+                }
+            }
+            out.push_str(&format!("{file}\t{}\n", found.join(";")));
+        }
+        std::fs::write(outp, out).unwrap();
     }
 }
