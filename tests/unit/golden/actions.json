@@ -19,6 +19,9 @@
   "op": "blur_faces"
  },
  {
+  "op": "clean"
+ },
+ {
   "op": "compress",
   "level": "high"
  },
@@ -365,9 +368,6 @@
  },
  {
   "op": "strings"
- },
- {
-  "op": "strip_metadata"
  },
  {
   "op": "target_size",

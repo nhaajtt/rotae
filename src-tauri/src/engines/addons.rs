@@ -52,10 +52,11 @@ fn tool_extras(id: &str) -> &'static [(&'static str, &'static str, u64)] {
         "whisper" => &[(WHISPER_MODEL, "ggml-base.bin", 10_000_000)],
         "ai" => &[
             ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx", "isnet-general-use.onnx", 10_000_000),
+            // YuNet 2023 March, MIT licence, 232,589 bytes; OpenCV Zoo commit 48b10fa505aeb51fbd127fc60a5c660040e823b7
             (
-                "https://github.com/onnx/models/raw/4c46cd00fbdb7cd30b6c1c17ab54f2e1f4f7b177/validated/vision/body_analysis/ultraface/models/version-RFB-320.onnx",
-                "version-RFB-320.onnx",
-                500_000,
+                "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+                "face_detection_yunet_2023mar.onnx",
+                200_000,
             ),
         ],
         _ => &[],
@@ -141,7 +142,7 @@ const WHISPER_MODEL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolv
 const PINNED: &[(&str, &str, &str)] = &[
     ("ai", "libonnxruntime.so.1.22.0", "3da6146e14e7b8aaec625dde11d6114c7457c87a5f93d744897da8781e35c673"),
     ("ai", "isnet-general-use.onnx", "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a"),
-    ("ai", "version-RFB-320.onnx", "34cd7e60aeff28744c657de7a3dc64e872d506741de66987f3426f2b79f88017"),
+    ("ai", "face_detection_yunet_2023mar.onnx", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
     ("upscale", "realesrgan-ncnn-vulkan", "22c2296a39b40cc43ac92615c827ab6d4b60b7142e8cee59f718e3f8e2cdbda9"),
     ("upscale", "realesrgan-x4plus.bin", "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf"),
     ("upscale", "realesrgan-x4plus.param", "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86"),
@@ -152,7 +153,7 @@ const PINNED: &[(&str, &str, &str)] = &[
 const PINNED: &[(&str, &str, &str)] = &[
     ("ai", "onnxruntime.dll", "579b636403983254346a5c1d80bd28f1519cd1e284cd204f8d4ff41f8d711559"),
     ("ai", "isnet-general-use.onnx", "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a"),
-    ("ai", "version-RFB-320.onnx", "34cd7e60aeff28744c657de7a3dc64e872d506741de66987f3426f2b79f88017"),
+    ("ai", "face_detection_yunet_2023mar.onnx", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
     ("upscale", "realesrgan-ncnn-vulkan.exe", "07e49f7cbb4ede01ae4dd4c399d3a7e5846e3d2085c3128eff881e55cb7b1a0c"),
     ("upscale", "realesrgan-x4plus.bin", "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf"),
     ("upscale", "realesrgan-x4plus.param", "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86"),
@@ -330,7 +331,7 @@ fn purpose(id: &str) -> &'static str {
         "yara" => "YARA-X: malware rules",
         "whisper" => "whisper.cpp and its model: speech to text",
         "upscale" => "Real-ESRGAN and its model: photos four times larger",
-        "ai" => "ONNX Runtime and two models: remove backgrounds, blur faces",
+        "ai" => "ONNX Runtime and two models: remove backgrounds, find faces",
         _ => "",
     }
 }
@@ -418,5 +419,19 @@ mod tests {
             }
             assert!(ARCHIVES.iter().any(|a| a.0 == *id) || PINNED.iter().any(|p| p.0 == *id), "{id}: {url}");
         }
+    }
+
+    /// 1.4.1 unpacked FFmpeg's "latest" build in a folder named after its version; that copy keeps working
+    /// after the update (it is found by file name), and nothing is deleted until a new install replaces it.
+    #[test]
+    fn add_ons_installed_by_1_4_1_are_still_found() {
+        let d = crate::testdir::TestDir::new("addons");
+        let bin = d.join("ffmpeg").join("ffmpeg-8.0-essentials_build").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("ffmpeg.exe"), b"old build").unwrap();
+        std::fs::create_dir_all(d.join("whisper")).unwrap();
+        std::fs::write(d.join("whisper").join("ggml-base.bin"), b"model").unwrap();
+        assert_eq!(find_file(&d.join("ffmpeg"), "ffmpeg.exe", 3), Some(bin.join("ffmpeg.exe")));
+        assert!(d.join("whisper").join("ggml-base.bin").is_file());
     }
 }

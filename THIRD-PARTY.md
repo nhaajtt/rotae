@@ -21,7 +21,7 @@ releases only when you press *Download* in Settings › Add-ons, and keep their 
 | Real-ESRGAN ncnn Vulkan | [xinntao/Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) | BSD-3-Clause |
 | ONNX Runtime | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT |
 | IS-Net (background removal) | [danielgatis/rembg](https://github.com/danielgatis/rembg) | Apache-2.0 / model terms |
-| UltraFace RFB-320 | [onnx/models](https://github.com/onnx/models) | MIT |
+| YuNet 2023 March (face finding, 232,589 bytes) | [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet) | MIT |
 | capa, FLOSS | [mandiant](https://github.com/mandiant) | Apache-2.0 |
 | UPX | [upx/upx](https://github.com/upx/upx) | GPL-2.0+ with exception |
 | qpdf | [qpdf/qpdf](https://github.com/qpdf/qpdf) | Apache-2.0 |

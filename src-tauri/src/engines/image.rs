@@ -149,7 +149,8 @@ pub fn save(img: &DynamicImage, out: &Path, fmt: &str, quality: u8) -> Result<()
             enc.encode(quality as f32).to_vec()
         }
         "ico" => {
-            let small = if img.width() > 256 || img.height() > 256 { img.thumbnail(256, 256) } else { img.clone() };
+            // the PNG inside an icon must be RGBA: viewers and decoders refuse RGB ones
+            let small = DynamicImage::ImageRgba8(if img.width() > 256 || img.height() > 256 { img.thumbnail(256, 256) } else { img.clone() }.to_rgba8());
             let mut buf = Cursor::new(Vec::new());
             small.write_to(&mut buf, image::ImageFormat::Ico)?;
             buf.into_inner()

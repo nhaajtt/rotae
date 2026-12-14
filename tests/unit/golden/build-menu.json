@@ -189,10 +189,8 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
-    "action": {
-     "op": "strip_metadata"
-    }
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -653,10 +651,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
-    }
+     "op": "clean"
+    },
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -1117,10 +1116,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
-    }
+     "op": "clean"
+    },
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -1581,10 +1581,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
-    }
+     "op": "clean"
+    },
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -2030,10 +2031,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
-    }
+     "op": "clean"
+    },
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -2543,10 +2545,8 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
-    "action": {
-     "op": "strip_metadata"
-    }
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -3092,10 +3092,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
-    }
+     "op": "clean"
+    },
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -3542,10 +3543,8 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
-    "action": {
-     "op": "strip_metadata"
-    }
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -3917,10 +3916,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
-    }
+     "op": "clean"
+    },
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -4272,6 +4272,12 @@
      "op": "pdf_text"
     },
     "keywords": "ocr extract txt scanned"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -4578,6 +4584,15 @@
      "op": "pdf_text"
     },
     "keywords": "ocr extract txt scanned"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "title": "Cleaning",
+    "action": {
+     "op": "clean"
+    },
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -7499,6 +7514,12 @@
      "to": "md"
     },
     "glyph": "M"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -7652,6 +7673,12 @@
     "glyph": "▯",
     "share": "phone",
     "keywords": "send share wifi lan qr mobile transfer"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [
@@ -7805,6 +7832,12 @@
     "glyph": "▯",
     "share": "phone",
     "keywords": "send share wifi lan qr mobile transfer"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip"
    }
   ],
   "extra": [

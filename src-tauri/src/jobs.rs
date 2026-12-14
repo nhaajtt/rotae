@@ -278,7 +278,10 @@ pub fn queue(app: &AppHandle, paths: Vec<PathBuf>, action: Action, title: String
 /// command, shredding), so it can't ask for them either.
 fn allowed_from(label: &str, action: &Action) -> bool {
     !label.starts_with("editor-")
-        || matches!(action, Action::Crop { .. } | Action::AddBg { .. } | Action::Redact { .. } | Action::Trim { .. } | Action::Pages { .. } | Action::Stamp { .. })
+        || matches!(
+            action,
+            Action::Crop { .. } | Action::AddBg { .. } | Action::Redact { .. } | Action::Trim { .. } | Action::Pages { .. } | Action::Stamp { .. } | Action::Clean { .. }
+        )
 }
 
 /// "Undo" in the toast: moves a finished job's results to the Recycle Bin. Only files that a job
@@ -332,8 +335,7 @@ mod tests {
     /// of a removed action (it can be read, it just cannot be retried).
     #[test]
     fn history_written_by_1_4_1_loads_whole() {
-        let d = std::env::temp_dir().join(format!("rotae-test-upgrade-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
+        let d = crate::testdir::TestDir::new("upgrade");
         let p = d.join("history.json");
         let old = r#"[
           {"id":3,"time":1797000000,"title":"Compressing","files":["C:\\a.png"],"state":"done","outputs":["C:\\a (Compressed).png"],"error":null,"note":null,"action":{"op":"compress","level":"medium"}},
@@ -350,8 +352,7 @@ mod tests {
 
     #[test]
     fn unreadable_history_is_kept_aside() {
-        let d = std::env::temp_dir().join(format!("rotae-test-history-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
+        let d = crate::testdir::TestDir::new("history");
         let p = d.join("history.json");
         std::fs::write(&p, "[{\"id\":1,").unwrap();
         assert!(super::load_history(&p).is_empty());

@@ -267,8 +267,12 @@ finally {
     try { $script:form.Stop() } catch {}
     # only the copy this script started
     Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-    Get-Content $log -ErrorAction SilentlyContinue | Select-String 'wheel \d+' | Select-Object -Last 40 | ForEach-Object { $_.Line } | Set-Content "$work\wheel-log.txt"
-    Write-Host "log of the wheel: $work\wheel-log.txt"
+    # the log of the wheel is the one thing kept; the made-up files and the test copy's data go
+    $keep = Join-Path $env:TEMP 'rotae-drag-test-last.txt'
+    Get-Content $log -ErrorAction SilentlyContinue | Select-String 'wheel \d+' | Select-Object -Last 40 | ForEach-Object { $_.Line } | Set-Content $keep
+    Write-Host "log of the wheel: $keep"
+    Start-Sleep -Milliseconds 300
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 $bad = @($results | Where-Object { $_ -like 'FAIL*' }).Count
 Write-Host ("{0} checks, {1} failed" -f $results.Count, $bad)

@@ -1,0 +1,1916 @@
+{
+ "png": [
+  {
+   "op": "convert",
+   "to": "jpg"
+  },
+  {
+   "op": "convert",
+   "to": "webp"
+  },
+  {
+   "op": "convert",
+   "to": "avif"
+  },
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "ico"
+  },
+  {
+   "op": "convert",
+   "to": "bmp"
+  },
+  {
+   "op": "convert",
+   "to": "tiff"
+  },
+  {
+   "op": "compress",
+   "level": "low"
+  },
+  {
+   "op": "compress",
+   "level": "medium"
+  },
+  {
+   "op": "compress",
+   "level": "high"
+  },
+  {
+   "op": "resize",
+   "value": 75
+  },
+  {
+   "op": "resize",
+   "value": 50
+  },
+  {
+   "op": "resize",
+   "value": 25
+  },
+  {
+   "op": "rotate",
+   "deg": 90
+  },
+  {
+   "op": "rotate",
+   "deg": 180
+  },
+  {
+   "op": "rotate",
+   "deg": 270
+  },
+  {
+   "op": "ocr",
+   "to": "clipboard"
+  },
+  {
+   "op": "ocr",
+   "to": "txt"
+  },
+  {
+   "op": "qr_read"
+  },
+  {
+   "op": "icon_set",
+   "web": false
+  },
+  {
+   "op": "icon_set",
+   "web": true
+  },
+  {
+   "op": "palette"
+  },
+  {
+   "op": "watermark"
+  },
+  {
+   "op": "vectorize"
+  },
+  {
+   "op": "remove_bg"
+  },
+  {
+   "op": "blur_faces"
+  },
+  {
+   "op": "upscale",
+   "scale": 2
+  },
+  {
+   "op": "upscale",
+   "scale": 4
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "jpg": [
+  {
+   "op": "convert",
+   "to": "png"
+  },
+  {
+   "op": "convert",
+   "to": "webp"
+  },
+  {
+   "op": "convert",
+   "to": "avif"
+  },
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "ico"
+  },
+  {
+   "op": "convert",
+   "to": "bmp"
+  },
+  {
+   "op": "convert",
+   "to": "tiff"
+  },
+  {
+   "op": "compress",
+   "level": "low"
+  },
+  {
+   "op": "compress",
+   "level": "medium"
+  },
+  {
+   "op": "compress",
+   "level": "high"
+  },
+  {
+   "op": "resize",
+   "value": 75
+  },
+  {
+   "op": "resize",
+   "value": 50
+  },
+  {
+   "op": "resize",
+   "value": 25
+  },
+  {
+   "op": "rotate",
+   "deg": 90
+  },
+  {
+   "op": "rotate",
+   "deg": 180
+  },
+  {
+   "op": "rotate",
+   "deg": 270
+  },
+  {
+   "op": "ocr",
+   "to": "clipboard"
+  },
+  {
+   "op": "ocr",
+   "to": "txt"
+  },
+  {
+   "op": "qr_read"
+  },
+  {
+   "op": "icon_set",
+   "web": false
+  },
+  {
+   "op": "icon_set",
+   "web": true
+  },
+  {
+   "op": "palette"
+  },
+  {
+   "op": "watermark"
+  },
+  {
+   "op": "vectorize"
+  },
+  {
+   "op": "remove_bg"
+  },
+  {
+   "op": "blur_faces"
+  },
+  {
+   "op": "upscale",
+   "scale": 2
+  },
+  {
+   "op": "upscale",
+   "scale": 4
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "gif": [
+  {
+   "op": "convert",
+   "to": "jpg"
+  },
+  {
+   "op": "convert",
+   "to": "png"
+  },
+  {
+   "op": "convert",
+   "to": "webp"
+  },
+  {
+   "op": "convert",
+   "to": "avif"
+  },
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "ico"
+  },
+  {
+   "op": "convert",
+   "to": "bmp"
+  },
+  {
+   "op": "convert",
+   "to": "tiff"
+  },
+  {
+   "op": "compress",
+   "level": "low"
+  },
+  {
+   "op": "compress",
+   "level": "medium"
+  },
+  {
+   "op": "compress",
+   "level": "high"
+  },
+  {
+   "op": "resize",
+   "value": 75
+  },
+  {
+   "op": "resize",
+   "value": 50
+  },
+  {
+   "op": "resize",
+   "value": 25
+  },
+  {
+   "op": "rotate",
+   "deg": 90
+  },
+  {
+   "op": "rotate",
+   "deg": 180
+  },
+  {
+   "op": "rotate",
+   "deg": 270
+  },
+  {
+   "op": "clean"
+  },
+  {
+   "op": "ocr",
+   "to": "clipboard"
+  },
+  {
+   "op": "ocr",
+   "to": "txt"
+  },
+  {
+   "op": "qr_read"
+  },
+  {
+   "op": "icon_set",
+   "web": false
+  },
+  {
+   "op": "icon_set",
+   "web": true
+  },
+  {
+   "op": "palette"
+  },
+  {
+   "op": "watermark"
+  },
+  {
+   "op": "vectorize"
+  },
+  {
+   "op": "remove_bg"
+  },
+  {
+   "op": "blur_faces"
+  },
+  {
+   "op": "upscale",
+   "scale": 2
+  },
+  {
+   "op": "upscale",
+   "scale": 4
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "svg": [
+  {
+   "op": "zip"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "mp4": [
+  {
+   "op": "convert",
+   "to": "mov"
+  },
+  {
+   "op": "convert",
+   "to": "webm"
+  },
+  {
+   "op": "convert",
+   "to": "mkv"
+  },
+  {
+   "op": "convert",
+   "to": "gif"
+  },
+  {
+   "op": "convert",
+   "to": "avi"
+  },
+  {
+   "op": "compress",
+   "level": "low"
+  },
+  {
+   "op": "compress",
+   "level": "medium"
+  },
+  {
+   "op": "compress",
+   "level": "high"
+  },
+  {
+   "op": "resize",
+   "value": 720
+  },
+  {
+   "op": "resize",
+   "value": 480
+  },
+  {
+   "op": "target_size",
+   "mb": 8
+  },
+  {
+   "op": "target_size",
+   "mb": 25
+  },
+  {
+   "op": "target_size",
+   "mb": 50
+  },
+  {
+   "op": "target_size"
+  },
+  {
+   "op": "extract_audio",
+   "to": "mp3"
+  },
+  {
+   "op": "extract_audio",
+   "to": "m4a"
+  },
+  {
+   "op": "extract_audio",
+   "to": "wav"
+  },
+  {
+   "op": "mute"
+  },
+  {
+   "op": "resize",
+   "value": 1080
+  },
+  {
+   "op": "speed",
+   "factor": 0.5
+  },
+  {
+   "op": "speed",
+   "factor": 1.5
+  },
+  {
+   "op": "speed",
+   "factor": 2
+  },
+  {
+   "op": "speed",
+   "factor": 4
+  },
+  {
+   "op": "flip",
+   "dir": "h"
+  },
+  {
+   "op": "flip",
+   "dir": "v"
+  },
+  {
+   "op": "rotate",
+   "deg": 90
+  },
+  {
+   "op": "rotate",
+   "deg": 180
+  },
+  {
+   "op": "rotate",
+   "deg": 270
+  },
+  {
+   "op": "frames",
+   "every": 1
+  },
+  {
+   "op": "frames",
+   "every": 5
+  },
+  {
+   "op": "frames",
+   "every": 10
+  },
+  {
+   "op": "thumbnail"
+  },
+  {
+   "op": "audio_fix",
+   "mode": "denoise"
+  },
+  {
+   "op": "audio_fix",
+   "mode": "normalize"
+  },
+  {
+   "op": "transcribe",
+   "burn": false
+  },
+  {
+   "op": "transcribe",
+   "burn": true
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "mp3": [
+  {
+   "op": "convert",
+   "to": "m4a"
+  },
+  {
+   "op": "convert",
+   "to": "wav"
+  },
+  {
+   "op": "convert",
+   "to": "flac"
+  },
+  {
+   "op": "convert",
+   "to": "ogg"
+  },
+  {
+   "op": "convert",
+   "to": "opus"
+  },
+  {
+   "op": "compress",
+   "level": "low"
+  },
+  {
+   "op": "compress",
+   "level": "medium"
+  },
+  {
+   "op": "compress",
+   "level": "high"
+  },
+  {
+   "op": "target_size",
+   "mb": 8
+  },
+  {
+   "op": "target_size",
+   "mb": 10
+  },
+  {
+   "op": "target_size",
+   "mb": 25
+  },
+  {
+   "op": "target_size",
+   "mb": 50
+  },
+  {
+   "op": "target_size"
+  },
+  {
+   "op": "speed",
+   "factor": 0.5
+  },
+  {
+   "op": "speed",
+   "factor": 1.5
+  },
+  {
+   "op": "speed",
+   "factor": 2
+  },
+  {
+   "op": "speed",
+   "factor": 4
+  },
+  {
+   "op": "audio_fix",
+   "mode": "denoise"
+  },
+  {
+   "op": "audio_fix",
+   "mode": "normalize"
+  },
+  {
+   "op": "transcribe",
+   "burn": false
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "wav": [
+  {
+   "op": "convert",
+   "to": "mp3"
+  },
+  {
+   "op": "convert",
+   "to": "m4a"
+  },
+  {
+   "op": "convert",
+   "to": "flac"
+  },
+  {
+   "op": "convert",
+   "to": "ogg"
+  },
+  {
+   "op": "convert",
+   "to": "opus"
+  },
+  {
+   "op": "compress",
+   "level": "low"
+  },
+  {
+   "op": "compress",
+   "level": "medium"
+  },
+  {
+   "op": "compress",
+   "level": "high"
+  },
+  {
+   "op": "target_size",
+   "mb": 8
+  },
+  {
+   "op": "target_size",
+   "mb": 10
+  },
+  {
+   "op": "target_size",
+   "mb": 25
+  },
+  {
+   "op": "target_size",
+   "mb": 50
+  },
+  {
+   "op": "target_size"
+  },
+  {
+   "op": "speed",
+   "factor": 0.5
+  },
+  {
+   "op": "speed",
+   "factor": 1.5
+  },
+  {
+   "op": "speed",
+   "factor": 2
+  },
+  {
+   "op": "speed",
+   "factor": 4
+  },
+  {
+   "op": "audio_fix",
+   "mode": "denoise"
+  },
+  {
+   "op": "audio_fix",
+   "mode": "normalize"
+  },
+  {
+   "op": "transcribe",
+   "burn": false
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "pdf": [
+  {
+   "op": "convert",
+   "to": "jpg"
+  },
+  {
+   "op": "convert",
+   "to": "png"
+  },
+  {
+   "op": "convert",
+   "to": "webp"
+  },
+  {
+   "op": "compress",
+   "level": "medium"
+  },
+  {
+   "op": "split"
+  },
+  {
+   "op": "pdf_text"
+  },
+  {
+   "op": "rotate",
+   "deg": 90
+  },
+  {
+   "op": "rotate",
+   "deg": 180
+  },
+  {
+   "op": "rotate",
+   "deg": 270
+  },
+  {
+   "op": "page_numbers"
+  },
+  {
+   "op": "watermark"
+  },
+  {
+   "op": "extract_images"
+  },
+  {
+   "op": "protect"
+  },
+  {
+   "op": "unprotect"
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "txt": [
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "html"
+  },
+  {
+   "op": "copy_text"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "zip"
+  },
+  {
+   "op": "qr_make"
+  },
+  {
+   "op": "base64",
+   "decode": true
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "md": [
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "html"
+  },
+  {
+   "op": "copy_text"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "zip"
+  },
+  {
+   "op": "convert",
+   "to": "docx"
+  },
+  {
+   "op": "qr_make"
+  },
+  {
+   "op": "base64",
+   "decode": true
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "json": [
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "html"
+  },
+  {
+   "op": "convert",
+   "to": "csv"
+  },
+  {
+   "op": "convert",
+   "to": "yaml"
+  },
+  {
+   "op": "convert",
+   "to": "toml"
+  },
+  {
+   "op": "format_json",
+   "pretty": true
+  },
+  {
+   "op": "format_json",
+   "pretty": false
+  },
+  {
+   "op": "copy_text"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "zip"
+  },
+  {
+   "op": "qr_make"
+  },
+  {
+   "op": "base64",
+   "decode": true
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "csv": [
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "html"
+  },
+  {
+   "op": "convert",
+   "to": "json"
+  },
+  {
+   "op": "copy_text"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "zip"
+  },
+  {
+   "op": "qr_make"
+  },
+  {
+   "op": "base64",
+   "decode": true
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "html": [
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "copy_text"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "zip"
+  },
+  {
+   "op": "convert",
+   "to": "docx"
+  },
+  {
+   "op": "qr_make"
+  },
+  {
+   "op": "base64",
+   "decode": true
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "yaml": [
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "html"
+  },
+  {
+   "op": "convert",
+   "to": "json"
+  },
+  {
+   "op": "convert",
+   "to": "toml"
+  },
+  {
+   "op": "copy_text"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "zip"
+  },
+  {
+   "op": "qr_make"
+  },
+  {
+   "op": "base64",
+   "decode": true
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "xml": [
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "html"
+  },
+  {
+   "op": "convert",
+   "to": "json"
+  },
+  {
+   "op": "convert",
+   "to": "yaml"
+  },
+  {
+   "op": "convert",
+   "to": "toml"
+  },
+  {
+   "op": "copy_text"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "zip"
+  },
+  {
+   "op": "qr_make"
+  },
+  {
+   "op": "base64",
+   "decode": true
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "docx": [
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "convert",
+   "to": "txt"
+  },
+  {
+   "op": "convert",
+   "to": "md"
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "xlsx": [
+  {
+   "op": "convert",
+   "to": "pdf"
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "zip": [
+  {
+   "op": "extract"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "exe": [
+  {
+   "op": "pe_info"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "zip"
+  },
+  {
+   "op": "strings"
+  },
+  {
+   "op": "tool",
+   "tool": "capa"
+  },
+  {
+   "op": "tool",
+   "tool": "floss"
+  },
+  {
+   "op": "tool",
+   "tool": "yara"
+  },
+  {
+   "op": "tool",
+   "tool": "upx"
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "verify_signature"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ],
+ "bin": [
+  {
+   "op": "zip"
+  },
+  {
+   "op": "copy_path"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha256"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha1"
+  },
+  {
+   "op": "hashes",
+   "algo": "md5"
+  },
+  {
+   "op": "hashes",
+   "algo": "sha512"
+  },
+  {
+   "op": "hashes",
+   "algo": "all"
+  },
+  {
+   "op": "identify"
+  },
+  {
+   "op": "virus_total"
+  },
+  {
+   "op": "encrypt"
+  },
+  {
+   "op": "shred"
+  },
+  {
+   "op": "locks"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "quoted"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "wsl"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "url"
+  },
+  {
+   "op": "copy_path_as",
+   "style": "markdown"
+  },
+  {
+   "op": "base64",
+   "decode": false
+  }
+ ]
+}

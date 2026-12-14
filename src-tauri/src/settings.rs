@@ -263,13 +263,17 @@ static KEEP_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 
 pub fn load(app: &AppHandle) -> Settings {
     let Some(p) = file(app) else { return Settings::default() };
-    let mut read = fs::read(&p);
+    load_file(&p)
+}
+
+fn load_file(p: &std::path::Path) -> Settings {
+    let mut read = fs::read(p);
     for _ in 0..10 {
         if read.is_ok() || !p.exists() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
-        read = fs::read(&p);
+        read = fs::read(p);
     }
     let text = match read {
         // not UTF-8 counts as damaged, like bad JSON below
@@ -284,6 +288,7 @@ pub fn load(app: &AppHandle) -> Settings {
     match serde_json::from_str::<Settings>(&text) {
         Ok(mut s) => {
             forget_removed(&text, &mut s);
+            purge_removed_key(p, &text);
             for v in s.secrets() {
                 match seal::unlock(v) {
                     Some(open) => *v = open,
@@ -294,7 +299,7 @@ pub fn load(app: &AppHandle) -> Settings {
         }
         Err(e) => {
             // keep the broken file for the user instead of silently overwriting it with defaults
-            let _ = fs::copy(&p, p.with_extension("json.bad"));
+            let _ = fs::copy(p, p.with_extension("json.bad"));
             crate::log(&format!("settings: unreadable ({e}); kept a copy as settings.json.bad and started from defaults"));
             Settings::default()
         }
@@ -312,6 +317,28 @@ fn forget_removed(text: &str, s: &mut Settings) {
         }
     }
     s.watches.retain(|w| w.action.get("op").and_then(|o| o.as_str()) != Some("ask_claude"));
+}
+
+/// The text of a settings file without the removed Claude API key, or None when it holds none.
+fn without_removed_key(text: &str) -> Option<String> {
+    let mut v: serde_json::Value = serde_json::from_str(text).ok()?;
+    v.as_object_mut()?.remove("anthropic_key")?;
+    serde_json::to_string_pretty(&v).ok()
+}
+
+/// Deletes the old key from the file itself at once, not at the next save (which may never come).
+/// What is kept as a backup of the 1.4.1 file has the key cut out too.
+fn purge_removed_key(p: &std::path::Path, text: &str) {
+    let Some(clean) = without_removed_key(text) else { return };
+    let backup = p.with_file_name("settings.before-1.5.json");
+    if !backup.exists() {
+        let _ = write_private(&backup, clean.as_bytes());
+    }
+    let tmp = p.with_extension("json.tmp");
+    match write_private(&tmp, clean.as_bytes()).and_then(|_| fs::rename(&tmp, p)) {
+        Ok(()) => crate::log("settings: the old Claude API key was deleted from the settings file"),
+        Err(e) => crate::log(&format!("settings: the old Claude API key could not be deleted from the file: {e}")),
+    }
 }
 
 static CURRENT: Mutex<Option<Settings>> = Mutex::new(None);
@@ -454,6 +481,24 @@ mod upgrade_tests {
         assert_eq!(s.watches[0].action["op"], "compress");
         let saved = serde_json::to_string(&s).unwrap();
         assert!(!saved.contains("anthropic_key") && !saved.contains("old-key"), "the key is not written back");
+    }
+
+    /// On disk, as the app reads it at start: the key is gone from the file at once, the other choices
+    /// stay, and the backup of the old file has no key either.
+    #[test]
+    fn the_old_key_is_deleted_from_the_file_at_start() {
+        let d = crate::testdir::TestDir::new("settings-key");
+        let p = d.join("settings.json");
+        std::fs::write(&p, V1_4_1).unwrap();
+        let s = load_file(&p);
+        assert_eq!(s.theme, "dark");
+        assert_eq!(s.watches.len(), 1);
+        let after = std::fs::read_to_string(&p).unwrap();
+        assert!(!after.contains("old-key") && !after.contains("anthropic_key"), "the file still holds the key: {after}");
+        assert!(after.contains("some_field_from_the_future") && after.contains("\"theme\""), "nothing else was lost");
+        let backup = std::fs::read_to_string(d.join("settings.before-1.5.json")).unwrap();
+        assert!(!backup.contains("old-key") && backup.contains("ask_claude"), "the backup keeps the old choices, not the key");
+        assert_eq!(load_file(&p).theme, "dark", "a second start reads the same");
     }
 
     #[test]

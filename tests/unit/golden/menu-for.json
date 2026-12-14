@@ -205,11 +205,10 @@
      {
       "label": "Clean",
       "glyph": "⌫",
-      "title": "Removing metadata",
-      "action": {
-       "op": "strip_metadata"
-      },
+      "editor": "clean",
+      "keywords": "metadata exif gps author privacy remove strip",
       "id": "clean",
+      "title": "Clean",
       "from": "clean"
      },
      {
@@ -498,10 +497,8 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
-    "action": {
-     "op": "strip_metadata"
-    },
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -992,10 +989,11 @@
      {
       "label": "Clean",
       "glyph": "⌫",
-      "title": "Removing metadata",
+      "title": "Cleaning",
       "action": {
-       "op": "strip_metadata"
+       "op": "clean"
       },
+      "keywords": "metadata exif gps author privacy remove strip",
       "id": "clean",
       "from": "clean"
      },
@@ -1293,10 +1291,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
+     "op": "clean"
     },
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -1787,10 +1786,11 @@
      {
       "label": "Clean",
       "glyph": "⌫",
-      "title": "Removing metadata",
+      "title": "Cleaning",
       "action": {
-       "op": "strip_metadata"
+       "op": "clean"
       },
+      "keywords": "metadata exif gps author privacy remove strip",
       "id": "clean",
       "from": "clean"
      },
@@ -2088,10 +2088,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
+     "op": "clean"
     },
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -2582,10 +2583,11 @@
      {
       "label": "Clean",
       "glyph": "⌫",
-      "title": "Removing metadata",
+      "title": "Cleaning",
       "action": {
-       "op": "strip_metadata"
+       "op": "clean"
       },
+      "keywords": "metadata exif gps author privacy remove strip",
       "id": "clean",
       "from": "clean"
      },
@@ -2883,10 +2885,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
+     "op": "clean"
     },
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -3352,10 +3355,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
+     "op": "clean"
     },
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -3661,10 +3665,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
+     "op": "clean"
     },
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -4195,10 +4200,8 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
-    "action": {
-     "op": "strip_metadata"
-    },
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -4501,10 +4504,8 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
-    "action": {
-     "op": "strip_metadata"
-    },
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -5068,10 +5069,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
+     "op": "clean"
     },
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -5377,10 +5379,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
+     "op": "clean"
     },
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -5844,10 +5847,8 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
-    "action": {
-     "op": "strip_metadata"
-    },
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -6066,10 +6067,8 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
-    "action": {
-     "op": "strip_metadata"
-    },
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -6453,10 +6452,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
+     "op": "clean"
     },
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -6678,10 +6678,11 @@
    {
     "label": "Clean",
     "glyph": "⌫",
-    "title": "Removing metadata",
+    "title": "Cleaning",
     "action": {
-     "op": "strip_metadata"
+     "op": "clean"
     },
+    "keywords": "metadata exif gps author privacy remove strip",
     "id": "clean"
    },
    {
@@ -7056,6 +7057,15 @@
     "more": true,
     "sub": [
      {
+      "label": "Clean",
+      "glyph": "⌫",
+      "editor": "clean",
+      "keywords": "metadata exif gps author privacy remove strip",
+      "id": "clean",
+      "title": "Clean",
+      "from": "clean"
+     },
+     {
       "label": "Rotate",
       "title": "Rotating 90°",
       "action": {
@@ -7166,17 +7176,6 @@
       "from": "check"
      },
      {
-      "label": "VirusTotal",
-      "glyph": "⛨",
-      "title": "Looking up on VirusTotal",
-      "action": {
-       "op": "virus_total"
-      },
-      "keywords": "malware virus scan reputation",
-      "id": "virustotal",
-      "from": "virustotal"
-     },
-     {
       "label": "All…",
       "more": true
      }
@@ -7267,6 +7266,13 @@
     },
     "keywords": "ocr extract txt scanned",
     "id": "text"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
+    "id": "clean"
    },
    {
     "label": "Rotate",
@@ -7593,6 +7599,16 @@
     "id": "text"
    },
    {
+    "label": "Clean",
+    "glyph": "⌫",
+    "title": "Cleaning",
+    "action": {
+     "op": "clean"
+    },
+    "keywords": "metadata exif gps author privacy remove strip",
+    "id": "clean"
+   },
+   {
     "id": "more",
     "label": "More",
     "glyph": "⋯",
@@ -7805,6 +7821,16 @@
     },
     "keywords": "ocr extract txt scanned",
     "id": "text"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "title": "Cleaning",
+    "action": {
+     "op": "clean"
+    },
+    "keywords": "metadata exif gps author privacy remove strip",
+    "id": "clean"
    },
    {
     "label": "Rotate",
@@ -13242,6 +13268,13 @@
     "id": "markdown"
    },
    {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
+    "id": "clean"
+   },
+   {
     "id": "more",
     "label": "More",
     "glyph": "⋯",
@@ -13393,6 +13426,13 @@
     },
     "glyph": "M",
     "id": "markdown"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
+    "id": "clean"
    },
    {
     "label": "Shelf",
@@ -13556,6 +13596,13 @@
     "id": "to phone"
    },
    {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
+    "id": "clean"
+   },
+   {
     "id": "more",
     "label": "More",
     "glyph": "⋯",
@@ -13687,6 +13734,13 @@
     "share": "phone",
     "keywords": "send share wifi lan qr mobile transfer",
     "id": "to phone"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
+    "id": "clean"
    },
    {
     "label": "Shelf",
@@ -13850,6 +13904,13 @@
     "id": "to phone"
    },
    {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
+    "id": "clean"
+   },
+   {
     "id": "more",
     "label": "More",
     "glyph": "⋯",
@@ -13981,6 +14042,13 @@
     "share": "phone",
     "keywords": "send share wifi lan qr mobile transfer",
     "id": "to phone"
+   },
+   {
+    "label": "Clean",
+    "glyph": "⌫",
+    "editor": "clean",
+    "keywords": "metadata exif gps author privacy remove strip",
+    "id": "clean"
    },
    {
     "label": "Shelf",
