@@ -60,6 +60,9 @@ pub enum Action {
         /// Areas to cover (faces, text), drawn into the copy before anything else is removed.
         #[serde(default)]
         boxes: Vec<crate::clean::CoverBox>,
+        /// PDF: keep drawings, stamps and typed notes.
+        #[serde(default)]
+        keep_markup: bool,
     },
     ExtractAudio {
         to: String,
@@ -260,8 +263,8 @@ pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec
     if let Action::Custom { command } = action {
         return custom(&paths[0], command);
     }
-    if let Action::Clean { remove_credentials, boxes } = action {
-        return clean_one(paths, *remove_credentials, boxes, progress);
+    if let Action::Clean { remove_credentials, boxes, keep_markup } = action {
+        return clean_one(paths, *remove_credentials, boxes, *keep_markup, progress);
     }
     if let Action::Slideshow { seconds } = action {
         return media::slideshow(paths, *seconds, progress);
@@ -300,7 +303,7 @@ pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec
 }
 
 /// Clean on one file: a copy that was read again and gives away none of what it was asked to remove.
-fn clean_one(paths: &[PathBuf], remove_credentials: bool, boxes: &[crate::clean::CoverBox], progress: Progress) -> Result<Vec<PathBuf>> {
+fn clean_one(paths: &[PathBuf], remove_credentials: bool, boxes: &[crate::clean::CoverBox], keep_markup: bool, progress: Progress) -> Result<Vec<PathBuf>> {
     let [src] = paths else { bail!("expected one file") };
     if !crate::clean::supported(src) {
         // other picture formats: the picture is written again without its details
@@ -309,7 +312,7 @@ fn clean_one(paths: &[PathBuf], remove_credentials: bool, boxes: &[crate::clean:
         }
         bail!("Clean does not know this kind of file yet");
     }
-    let done = crate::clean::clean(src, &crate::clean::Options { remove_credentials, boxes: boxes.to_vec() })?;
+    let done = crate::clean::clean(src, &crate::clean::Options { remove_credentials, boxes: boxes.to_vec(), keep_markup })?;
     let n = done.removed.len();
     if n == 0 {
         note("Nothing to remove: the file gave nothing away that Clean can find");

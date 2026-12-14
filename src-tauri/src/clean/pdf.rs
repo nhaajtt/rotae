@@ -3,7 +3,7 @@
 //! out again from what is still referenced, so earlier saves are not in it. Hidden layers are reported,
 //! not removed: the content under them is not told apart from the rest yet.
 
-use super::{f, Report};
+use super::{f, Options, Report};
 use anyhow::{bail, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
@@ -48,6 +48,9 @@ fn revisions(d: &[u8]) -> usize {
 const PAGE_EXTRAS: &[&[u8]] = &[b"Thumb", b"Metadata", b"PieceInfo", b"AA"];
 /// Annotations that are part of how the page looks or works, not comments.
 const KEEP_ANNOTS: &[&[u8]] = &[b"Link", b"Widget"];
+/// Annotations people draw, stamp and type with: how pages are signed and filled in. They are shown with a count and
+/// removed unless the person keeps them.
+const DRAWN_ANNOTS: &[&str] = &["Ink", "Stamp", "FreeText", "Line", "Square", "Circle", "Polygon", "PolyLine", "Caret"];
 
 fn annot_is_comment(doc: &Document, a: &Object) -> Option<(String, String, bool)> {
     let a = dict(doc, a)?;
@@ -58,6 +61,76 @@ fn annot_is_comment(doc: &Document, a: &Object) -> Option<(String, String, bool)
     let who = a.get(b"T").ok().map(text).unwrap_or_default();
     let what = a.get(b"Contents").ok().map(text).unwrap_or_default();
     Some((sub.clone(), format!("{who}{}{what}", if who.is_empty() || what.is_empty() { "" } else { ": " }), sub == "FileAttachment"))
+}
+
+fn is_drawn(sub: &str) -> bool {
+    DRAWN_ANNOTS.contains(&sub)
+}
+
+/// Every dictionary in the file (stream dictionaries included).
+fn all_dicts(doc: &Document) -> impl Iterator<Item = (ObjectId, &Dictionary)> {
+    doc.objects.iter().filter_map(|(id, o)| match o {
+        Object::Dictionary(d) => Some((*id, d)),
+        Object::Stream(s) => Some((*id, &s.dict)),
+        _ => None,
+    })
+}
+
+/// Every dictionary inside an object, however deep (actions sit inside annotations).
+fn collect_dicts<'a>(o: &'a Object, out: &mut Vec<&'a Dictionary>) {
+    match o {
+        Object::Dictionary(d) => {
+            out.push(d);
+            d.iter().for_each(|(_, v)| collect_dicts(v, out));
+        }
+        Object::Stream(s) => {
+            out.push(&s.dict);
+            s.dict.iter().for_each(|(_, v)| collect_dicts(v, out));
+        }
+        Object::Array(a) => a.iter().for_each(|v| collect_dicts(v, out)),
+        _ => {}
+    }
+}
+
+fn is_dct(s: &lopdf::Stream) -> bool {
+    s.dict.get(b"Subtype").ok().map(text).as_deref() == Some("Image")
+        && match s.dict.get(b"Filter") {
+            Ok(Object::Name(n)) => n == b"DCTDecode",
+            Ok(Object::Array(a)) => a.iter().any(|x| matches!(x, Object::Name(n) if n == b"DCTDecode")),
+            _ => false,
+        }
+}
+
+pub(super) fn is_local_path(u: &str) -> bool {
+    let l = u.trim().to_ascii_lowercase();
+    l.starts_with("file:") || l.starts_with("\\\\") || (l.len() > 2 && l.as_bytes()[1] == b':' && (l.as_bytes()[2] == b'\\' || l.as_bytes()[2] == b'/'))
+}
+
+/// Which page shows text that may be hidden: how many pages draw a filled shape after text, and how many have invisible text.
+fn hidden_text_pages(doc: &Document) -> (usize, usize) {
+    let (mut covered, mut invisible) = (0, 0);
+    for (_, pid) in doc.get_pages() {
+        let bytes = doc.get_page_content(pid);
+        let Ok(c) = lopdf::content::Content::decode(&bytes) else { continue };
+        let (mut shown, mut cov, mut inv, mut mode) = (false, false, false, 0i64);
+        for op in &c.operations {
+            match op.operator.as_str() {
+                "Tr" => mode = op.operands.first().and_then(|o| o.as_i64().ok()).unwrap_or(0),
+                "Tj" | "TJ" | "'" | "\"" => {
+                    if mode == 3 {
+                        inv = true;
+                    } else {
+                        shown = true;
+                    }
+                }
+                "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" if shown => cov = true,
+                _ => {}
+            }
+        }
+        covered += cov as usize;
+        invisible += inv as usize;
+    }
+    (covered, invisible)
 }
 
 pub fn read(d: &[u8]) -> Result<Report> {
@@ -78,13 +151,100 @@ pub fn read(d: &[u8]) -> Result<Report> {
                 out.push(f(kind, label, v, true));
             }
         }
+        for (k, v) in info.iter() {
+            let key = String::from_utf8_lossy(k).to_string();
+            if matches!(key.as_str(), "Author" | "Creator" | "Producer" | "Title" | "Subject" | "Keywords" | "CreationDate" | "ModDate") {
+                continue;
+            }
+            let v = text(v);
+            if !v.trim().is_empty() {
+                out.push(f("other", &format!("Custom field ({key})"), v, true));
+            }
+        }
     }
     let cat = doc.catalog().map_err(|e| anyhow::anyhow!("{e}"))?;
-    if let Some(Ok(len)) = cat.get(b"Metadata").ok().and_then(|m| doc.dereference(m).ok()).map(|(_, m)| m.as_stream().map(|s| s.content.len())) {
-        out.push(f("other", "Extended information (XMP)", format!("{len} bytes"), true));
+    let xmp = all_dicts(&doc).filter(|(_, x)| x.has(b"Metadata")).count();
+    if xmp > 0 {
+        let len = cat.get(b"Metadata").ok().and_then(|m| doc.dereference(m).ok()).and_then(|(_, m)| m.as_stream().ok().map(|s| s.content.len()));
+        out.push(f("other", "Extended information (XMP)", format!("{xmp} place(s){}", len.map(|l| format!(", the document's own {l} bytes")).unwrap_or_default()), true));
     }
-    if cat.get(b"PieceInfo").is_ok() {
-        out.push(f("software", "Editing program data", "kept by the program that made the file", true));
+    let piece = all_dicts(&doc).filter(|(_, x)| x.has(b"PieceInfo")).count();
+    if piece > 0 {
+        out.push(f("software", "Editing program data", format!("{piece} place(s) kept by the program that made the file"), true));
+    }
+    let (mut photos, mut other_pics) = (Vec::new(), 0);
+    for o in doc.objects.values() {
+        if let Object::Stream(s) = o {
+            if is_dct(s) {
+                if let Ok(r) = super::pic::read(&s.content) {
+                    photos.extend(r.findings.into_iter().filter(|x| x.kind != "credentials"));
+                }
+            } else if s.dict.get(b"Subtype").ok().map(text).as_deref() == Some("Image") && format!("{:?}", s.dict.get(b"Filter").ok()).contains("JPXDecode") {
+                other_pics += 1;
+            }
+        }
+    }
+    for x in photos {
+        out.push(f(&x.kind, &format!("Photo inside: {}", x.label), x.detail, x.removable));
+    }
+    if other_pics > 0 {
+        out.push(f("other", "Pictures not looked into", format!("{other_pics} JPEG 2000 picture(s) inside; their details are not read or removed"), false));
+    }
+    let mut nested: Vec<&Dictionary> = Vec::new();
+    for o in doc.objects.values() {
+        collect_dicts(o, &mut nested);
+    }
+    let locals: Vec<String> = nested
+        .iter()
+        .filter_map(|x| {
+            let s = x.get(b"S").ok().map(text).unwrap_or_default();
+            let v = match s.as_str() {
+                "URI" => x.get(b"URI").ok().map(text),
+                "Launch" | "GoToR" | "GoToE" => x.get(b"F").ok().map(|o| match o {
+                    Object::Dictionary(d) => d.get(b"F").ok().map(text).unwrap_or_default(),
+                    o => text(o),
+                }),
+                _ => None,
+            };
+            v.filter(|p| s != "URI" || is_local_path(p))
+        })
+        .collect();
+    if !locals.is_empty() {
+        out.push(f("other", "Link to a file on a computer", format!("{}: {} (kept: it is a link, not a note)", locals.len(), locals[0]), false));
+    }
+    if let Some(af) = cat.get(b"AcroForm").ok().and_then(|a| dict(&doc, a)) {
+        if af.has(b"XFA") {
+            out.push(f("other", "Form data (XFA)", "a second copy of the form and its answers (kept)", false));
+        }
+    }
+    let filled = all_dicts(&doc)
+        .filter(|(_, x)| x.get(b"FT").ok().map(text).as_deref().is_some_and(|ft| ft != "Sig") && x.get(b"V").ok().map(text).is_some_and(|v| !v.trim().is_empty()))
+        .count();
+    if filled > 0 {
+        out.push(f("other", "Filled form fields", format!("{filled} field(s) with answers in them (kept: they are the form)"), false));
+    }
+    for (_, x) in all_dicts(&doc) {
+        if x.get(b"FT").ok().map(text).as_deref() == Some("Sig") {
+            if let Some(v) = x.get(b"V").ok().and_then(|v| dict(&doc, v)) {
+                let who = v.get(b"Name").ok().map(text).unwrap_or_default();
+                out.push(f("person", "Digital signature", format!("{who} (cleaning makes this signature stop being valid)"), false));
+            }
+        }
+    }
+    if let Some(ol) = cat.get(b"Outlines").ok().and_then(|o| dict(&doc, o)) {
+        if ol.has(b"First") {
+            out.push(f("other", "Bookmarks", "their titles stay: they are part of the document", false));
+        }
+    }
+    let scripts = all_dicts(&doc).filter(|(_, x)| x.get(b"S").ok().map(text).as_deref() == Some("JavaScript")).count();
+    let removable_scripts = usize::from(cat.get(b"OpenAction").is_ok()) + usize::from(cat.get(b"Names").ok().and_then(|n| dict(&doc, n)).is_some_and(|n| n.has(b"JavaScript")));
+    let _ = (scripts, removable_scripts);
+    let (covered, invisible) = hidden_text_pages(&doc);
+    if covered > 0 {
+        out.push(f("hidden", "Text under drawn shapes", format!("{covered} page(s) draw a filled shape after text; the text under it can still be read (kept)"), false));
+    }
+    if invisible > 0 {
+        out.push(f("hidden", "Invisible text", format!("{invisible} page(s) hold text drawn invisible (a scan's text layer, or hidden words) (kept)"), false));
     }
     if let Some(names) = cat.get(b"Names").ok().and_then(|n| dict(&doc, n)) {
         if let Some(ef) = names.get(b"EmbeddedFiles").ok().and_then(|e| dict(&doc, e)) {
@@ -108,24 +268,38 @@ pub fn read(d: &[u8]) -> Result<Report> {
             .and_then(|o| doc.dereference(o).ok())
             .and_then(|(_, o)| o.as_array().ok().map(|a| a.len()))
             .unwrap_or(0);
+        let names: Vec<String> = oc
+            .get(b"OCGs")
+            .ok()
+            .and_then(|o| doc.dereference(o).ok())
+            .and_then(|(_, o)| o.as_array().ok().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|g| dict(&doc, g).and_then(|g| g.get(b"Name").ok().map(text)))
+            .collect();
+        if !names.is_empty() {
+            out.push(f("other", "Layer names", names.join(", "), false));
+        }
         if off > 0 {
             out.push(f("hidden", "Hidden layers", format!("{off} layer(s) switched off; their content is still in the file"), false));
         }
     }
-    let (mut comments, mut thumbs, mut files) = (Vec::new(), 0, 0);
+    let (mut comments, mut thumbs, mut files, mut drawn) = (Vec::new(), 0, 0, 0);
     for (_, pid) in doc.get_pages() {
         let Ok(page) = doc.get_object(pid).and_then(|p| p.as_dict()) else { continue };
         if page.has(b"Thumb") {
             thumbs += 1;
         }
-        if page.has(b"PieceInfo") || page.has(b"AA") {
-            thumbs += 0;
+        if page.has(b"AA") {
+            out.push(f("hidden", "Actions on a page", "a script or action runs when a page is shown (removed)", true));
         }
         if let Some(annots) = page.get(b"Annots").ok().and_then(|a| doc.dereference(a).ok()).and_then(|(_, a)| a.as_array().ok()) {
             for a in annots {
                 if let Some((sub, what, file)) = annot_is_comment(&doc, a) {
                     if file {
                         files += 1;
+                    } else if is_drawn(&sub) {
+                        drawn += 1;
                     } else {
                         comments.push(if what.is_empty() { sub } else { what });
                     }
@@ -134,7 +308,15 @@ pub fn read(d: &[u8]) -> Result<Report> {
         }
     }
     if !comments.is_empty() {
-        out.push(f("comment", "Comments and markup", format!("{}: {}", comments.len(), comments.first().cloned().unwrap_or_default()), true));
+        out.push(f("markup", "Comments and markup", format!("{}: {}", comments.len(), comments.first().cloned().unwrap_or_default()), true));
+    }
+    if drawn > 0 {
+        out.push(f(
+            "markup",
+            "Drawings, stamps and typed notes",
+            format!("{drawn} on the pages; removing them changes what the pages show (people sign and fill in PDFs this way)"),
+            true,
+        ));
     }
     if files > 0 {
         out.push(f("attachment", "Attached files on pages", format!("{files} file(s)"), true));
@@ -146,15 +328,39 @@ pub fn read(d: &[u8]) -> Result<Report> {
     if rev > 0 {
         out.push(f("revision", "Earlier versions inside the file", format!("saved {} more time(s) on top of the first version; the old text can still be recovered", rev), true));
     }
-    Ok(Report { format: "PDF".into(), findings: out })
+    Ok(Report { format: "PDF".into(), findings: out, ..Default::default() })
 }
 
-fn strip_page(doc: &mut Document, pid: ObjectId) {
+fn strip_page(doc: &mut Document, pid: ObjectId, keep_markup: bool) {
     let annots: Vec<Object> = {
         let Ok(page) = doc.get_object(pid).and_then(|p| p.as_dict()) else { return };
         page.get(b"Annots").ok().and_then(|a| doc.dereference(a).ok()).and_then(|(_, a)| a.as_array().ok().cloned()).unwrap_or_default()
     };
-    let keep: Vec<Object> = annots.into_iter().filter(|a| annot_is_comment(doc, a).is_none()).collect();
+    let mut scrub: Vec<ObjectId> = Vec::new();
+    let keep: Vec<Object> = annots
+        .into_iter()
+        .filter(|a| match annot_is_comment(doc, a) {
+            None => true,
+            // attached files are never kept; the rest only when the person keeps drawings, stamps and notes
+            Some((_, _, file)) => {
+                let kept = keep_markup && !file;
+                if kept {
+                    if let Ok(id) = a.as_reference() {
+                        scrub.push(id);
+                    }
+                }
+                kept
+            }
+        })
+        .collect();
+    // kept markup loses who made it and when, and what it was a reply to
+    for id in scrub {
+        if let Ok(d) = doc.get_object_mut(id).and_then(|o| o.as_dict_mut()) {
+            for k in [&b"T"[..], b"Subj", b"CreationDate", b"M", b"IRT", b"RC", b"Popup"] {
+                d.remove(k);
+            }
+        }
+    }
     if let Ok(page) = doc.get_object_mut(pid).and_then(|p| p.as_dict_mut()) {
         for k in PAGE_EXTRAS {
             page.remove(k);
@@ -169,7 +375,7 @@ fn strip_page(doc: &mut Document, pid: ObjectId) {
     }
 }
 
-pub fn clean(d: &[u8]) -> Result<Vec<u8>> {
+pub fn clean(d: &[u8], o: &Options) -> Result<Vec<u8>> {
     let mut doc = open(d)?;
     doc.trailer.remove(b"Info");
     doc.trailer.remove(b"ID");
@@ -196,10 +402,50 @@ pub fn clean(d: &[u8]) -> Result<Vec<u8>> {
     }
     let pages: Vec<ObjectId> = doc.get_pages().values().copied().collect();
     for pid in pages {
-        strip_page(&mut doc, pid);
+        strip_page(&mut doc, pid, o.keep_markup);
+    }
+    // extended information and editing-program data hang on many kinds of objects, not only the catalog
+    for obj in doc.objects.values_mut() {
+        let d = match obj {
+            Object::Dictionary(d) => d,
+            Object::Stream(s) => &mut s.dict,
+            _ => continue,
+        };
+        d.remove(b"Metadata");
+        d.remove(b"PieceInfo");
+    }
+    // photos inside: their own details (position, camera) go the same way as in a loose picture
+    for obj in doc.objects.values_mut() {
+        if let Object::Stream(s) = obj {
+            if is_dct(s) {
+                if let Ok(c) = super::pic::clean(&s.content, &Options::default()) {
+                    let n = c.len();
+                    s.content = c;
+                    s.dict.set("Length", n as i64);
+                }
+            }
+        }
     }
     doc.prune_objects();
     let mut out = Vec::new();
     doc.save_to(&mut out).map_err(|e| anyhow::anyhow!("the clean PDF could not be written: {e}"))?;
     Ok(out)
 }
+
+pub const LOOKED: &[&str] = &[
+    "information fields, including your own fields",
+    "extended information (XMP) and editing-program data on every object",
+    "attachments and scripts",
+    "comments, drawings, stamps and typed notes",
+    "page previews and earlier saves kept inside the file",
+    "photos inside (JPEG): position, camera, owner",
+    "links to files on a computer, filled forms, signatures, bookmarks, layer names",
+    "text drawn under a filled shape, invisible text",
+];
+pub const NOT_LOOKED: &[&str] = &[
+    "the words on the pages (a name or number typed in the text stays)",
+    "text hidden in ways other than under a filled shape or drawn invisible",
+    "the content of hidden layers (shown, kept)",
+    "pictures of other kinds (JPEG 2000, TIFF) and text inside pictures",
+    "scripts inside form fields and links",
+];

@@ -171,6 +171,68 @@ fn payload<'a>(d: &'a [u8], s: &Seg) -> &'a [u8] {
     &d[s.start + 4..s.end]
 }
 
+/// The name an ICC colour profile gives itself ("desc" tag), which can name the monitor or the program that made it.
+fn icc_name(p: &[u8]) -> Option<String> {
+    let n = u32::from_be_bytes(p.get(128..132)?.try_into().ok()?) as usize;
+    for i in 0..n.min(200) {
+        let e = p.get(132 + i * 12..144 + i * 12)?;
+        if &e[0..4] != b"desc" {
+            continue;
+        }
+        let off = u32::from_be_bytes(e[4..8].try_into().ok()?) as usize;
+        let tag = p.get(off..)?;
+        let s = match tag.get(0..4)? {
+            b"desc" => {
+                let len = u32::from_be_bytes(tag.get(8..12)?.try_into().ok()?) as usize;
+                String::from_utf8_lossy(tag.get(12..12 + len.min(256))?).trim_end_matches('\0').to_string()
+            }
+            b"mluc" => {
+                let len = u32::from_be_bytes(tag.get(20..24)?.try_into().ok()?) as usize;
+                let o2 = u32::from_be_bytes(tag.get(24..28)?.try_into().ok()?) as usize;
+                let u: Vec<u16> = tag.get(o2..o2 + len.min(512))?.chunks(2).filter(|c| c.len() == 2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                String::from_utf16_lossy(&u)
+            }
+            _ => return None,
+        };
+        return Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    }
+    None
+}
+
+/// A colour profile finding when the profile's name is not one of the common public ones. The profile stays
+/// in the copy (removing it would change the colours), so this is shown, not removed.
+fn icc_finding(names: &[String]) -> Option<Finding> {
+    const COMMON: &[&str] = &[
+        "srgb",
+        "display p3",
+        "adobe rgb",
+        "prophoto",
+        "rec. 709",
+        "rec. 2020",
+        "rec.709",
+        "rec.2020",
+        "generic rgb",
+        "generic gray",
+        "gray gamma",
+        "dot gain",
+        "apple rgb",
+        "color lcd",
+    ];
+    let odd: Vec<&String> = names.iter().filter(|n| !COMMON.iter().any(|c| n.to_ascii_lowercase().contains(c))).collect();
+    if odd.is_empty() {
+        return None;
+    }
+    Some(f("device", "Colour profile name", odd.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ") + " (kept: removing it would change the colours)", false))
+}
+
+/// ICC profile bytes of a JPEG: the APP2 pieces in order.
+fn jpeg_icc(d: &[u8], segs: &[Seg]) -> Vec<u8> {
+    let mut parts: Vec<(u8, &[u8])> =
+        segs.iter().filter(|s| s.marker == 0xE2).map(|s| payload(d, s)).filter(|p| p.starts_with(b"ICC_PROFILE\0") && p.len() > 14).map(|p| (p[12], &p[14..])).collect();
+    parts.sort_by_key(|x| x.0);
+    parts.into_iter().flat_map(|x| x.1.iter().copied()).collect()
+}
+
 fn read_jpeg(d: &[u8]) -> Result<Report> {
     let (segs, end) = jpeg_segments(d)?;
     let mut out = Vec::new();
@@ -198,10 +260,13 @@ fn read_jpeg(d: &[u8]) -> Result<Report> {
         }
     }
     let _ = orientation;
+    if let Some(x) = icc_name(&jpeg_icc(d, &segs)).and_then(|n| icc_finding(&[n])) {
+        out.push(x);
+    }
     if d.len() > end + 2 {
         out.push(f("hidden", "Data after the picture", format!("{} bytes (phones put a second picture or a video there)", d.len() - end), true));
     }
-    Ok(Report { format: "JPEG".into(), findings: out })
+    Ok(Report { format: "JPEG".into(), findings: out, ..Default::default() })
 }
 
 fn clean_jpeg(d: &[u8], o: &Options) -> Result<Vec<u8>> {
@@ -322,6 +387,18 @@ fn read_png(d: &[u8]) -> Result<Report> {
                     out.push(f("comment", &format!("Text note: {key}"), "packed text", true));
                 }
             }
+            b"iCCP" => {
+                let name = c.data.split(|b| *b == 0).next().map(|k| String::from_utf8_lossy(k).to_string()).unwrap_or_default();
+                let mut names = vec![name.clone()];
+                if let Some(z) = c.data.get(name.len() + 2..) {
+                    let mut prof = Vec::new();
+                    use std::io::Read;
+                    if flate2::read::ZlibDecoder::new(z).take(1 << 22).read_to_end(&mut prof).is_ok() {
+                        names.extend(icc_name(&prof));
+                    }
+                }
+                out.extend(icc_finding(&names));
+            }
             b"eXIf" => out.extend(exif_findings(c.data).0),
             b"tIME" => out.push(f("time", "Time last changed", "stored in the file", true)),
             b"caBX" => out.push(f("credentials", "Content Credentials (C2PA)", "who made or changed the picture, signed", true)),
@@ -332,7 +409,7 @@ fn read_png(d: &[u8]) -> Result<Report> {
     if d.len() > end {
         out.push(f("hidden", "Data after the picture", format!("{} bytes", d.len() - end), true));
     }
-    Ok(Report { format: "PNG".into(), findings: out })
+    Ok(Report { format: "PNG".into(), findings: out, ..Default::default() })
 }
 
 fn clean_png(d: &[u8], o: &Options) -> Result<Vec<u8>> {
@@ -402,11 +479,12 @@ fn read_webp(d: &[u8]) -> Result<Report> {
             }
             b"XMP " => out.push(xmp_findings(&d[s + 8..e])),
             b"C2PA" => out.push(f("credentials", "Content Credentials (C2PA)", "who made or changed the picture, signed", true)),
-            b"VP8 " | b"VP8L" | b"VP8X" | b"ALPH" | b"ANIM" | b"ANMF" | b"ICCP" => {}
+            b"ICCP" => out.extend(icc_name(&d[s + 8..e]).and_then(|n| icc_finding(&[n]))),
+            b"VP8 " | b"VP8L" | b"VP8X" | b"ALPH" | b"ANIM" | b"ANMF" => {}
             other => out.push(f("other", "Unknown block", String::from_utf8_lossy(other).to_string(), true)),
         }
     }
-    Ok(Report { format: "WebP".into(), findings: out })
+    Ok(Report { format: "WebP".into(), findings: out, ..Default::default() })
 }
 
 fn clean_webp(d: &[u8], o: &Options) -> Result<Vec<u8>> {
@@ -473,4 +551,61 @@ pub fn clean(d: &[u8], o: &Options) -> Result<Vec<u8>> {
 #[cfg(test)]
 pub(super) fn png_chunk_for_tests(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     png_chunk(kind, data)
+}
+
+/// What is looked into in a picture file, and what is not (shown in the review window, from here).
+pub const LOOKED: &[&str] = &[
+    "EXIF and GPS position",
+    "extended information (XMP)",
+    "captions and credits (IPTC)",
+    "comments and unknown blocks",
+    "small previews",
+    "data hidden after the picture",
+    "Content Credentials (C2PA)",
+    "the name of the colour profile",
+    "faces and QR codes in the picture (with the AI add-on for faces)",
+];
+pub const NOT_LOOKED: &[&str] = &[
+    "what is written or shown in the picture itself, except faces and QR codes",
+    "details inside the colour profile beyond its name",
+    "TIFF, HEIC and other picture formats (not supported)",
+    "animated pictures (cannot be covered)",
+];
+
+/// A picture that was drawn on and written again has lost its colour profile; this puts the original's back
+/// (JPEG and PNG), so covering a Display P3 photo does not change its colours. WebP keeps no profile here.
+pub fn with_profile_of(original: &[u8], cleaned: Vec<u8>) -> Vec<u8> {
+    if original.starts_with(&[0xFF, 0xD8]) && cleaned.starts_with(&[0xFF, 0xD8]) {
+        let (Ok((so, _)), Ok((sc, _))) = (jpeg_segments(original), jpeg_segments(&cleaned)) else { return cleaned };
+        if sc.iter().any(|s| s.marker == 0xE2 && payload(&cleaned, s).starts_with(b"ICC_PROFILE\0")) {
+            return cleaned;
+        }
+        let icc: Vec<u8> = so.iter().filter(|s| s.marker == 0xE2 && payload(original, s).starts_with(b"ICC_PROFILE\0")).flat_map(|s| original[s.start..s.end].to_vec()).collect();
+        if icc.is_empty() {
+            return cleaned;
+        }
+        let at = sc.first().filter(|s| s.marker == 0xE0).map(|s| s.end).unwrap_or(2);
+        let mut out = cleaned[..at].to_vec();
+        out.extend(icc);
+        out.extend_from_slice(&cleaned[at..]);
+        return out;
+    }
+    if original.starts_with(PNG_SIG) && cleaned.starts_with(PNG_SIG) {
+        let (Ok((co, _)), Ok((cc, _))) = (png_chunks(original), png_chunks(&cleaned)) else { return cleaned };
+        if cc.iter().any(|c| &c.kind == b"iCCP") {
+            return cleaned;
+        }
+        let Some(icc) = co.iter().find(|c| &c.kind == b"iCCP") else { return cleaned };
+        let mut out = cleaned[..33].to_vec();
+        out.extend_from_slice(icc.raw);
+        out.extend_from_slice(&cleaned[33..]);
+        return out;
+    }
+    cleaned
+}
+
+/// Animated WebP or PNG: only the first frame would be drawn on and kept.
+pub fn is_animated(d: &[u8]) -> bool {
+    let head = &d[..d.len().min(1 << 16)];
+    (d.starts_with(PNG_SIG) && head.windows(4).any(|w| w == b"acTL")) || (d.len() > 12 && &d[0..4] == b"RIFF" && &d[8..12] == b"WEBP" && head.windows(4).any(|w| w == b"ANIM"))
 }

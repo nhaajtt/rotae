@@ -313,6 +313,9 @@ function clean() {
   const style = h('select', { 'aria-label': 'How to cover faces' }, h('option', { value: 'fill' }, 'Solid (cannot be undone)'), h('option', { value: 'mosaic' }, 'Mosaic (can sometimes be partly undone)'), h('option', { value: 'blur' }, 'Blur (can sometimes be partly undone)'));
   const credits = h('input', { type: 'checkbox', id: 'creds' });
   const credsRow = h('label', { class: 'row', hidden: '' }, credits, ' Also remove Content Credentials (who made or changed the picture, signed)');
+  const keepMarkup = h('input', { type: 'checkbox', id: 'keepmarkup' });
+  const keepRow = h('label', { class: 'row', hidden: '' }, keepMarkup, ' Keep drawings, stamps and notes (signatures and filled-in pages are made with them)');
+  const coverage = h('div', { class: 'coverage' });
   const count = h('span', { class: 'value' }, '0 areas');
   const refresh = () => (count.textContent = `${boxes.length} area${boxes.length === 1 ? '' : 's'}`);
   const place = (el, b) => Object.assign(el.style, { left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${b[2] * 100}%`, height: `${b[3] * 100}%` });
@@ -394,6 +397,11 @@ function clean() {
     .then((s) => {
       rows(s.report.findings);
       credsRow.hidden = !s.report.findings.some((f) => f.kind === 'credentials');
+      const marks = s.report.findings.filter((f) => f.kind === 'markup');
+      keepRow.hidden = !marks.length;
+      if (marks.length) keepRow.append(` (${marks.map((m) => m.detail.split(' ')[0]).join(' + ')} on the pages)`);
+      const items = (a) => h('ul', {}, ...(a || []).map((x) => h('li', {}, x)));
+      coverage.replaceChildren(h('p', { class: 'hint' }, 'Looked into:'), items(s.report.looked), h('p', { class: 'hint' }, 'Not looked into:'), items(s.report.not_looked));
       (s.private || []).forEach((p) => add(p.rect, false));
       if (s.faces) {
         s.faces.forEach((b) => add(b, true));
@@ -408,14 +416,17 @@ function clean() {
     if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !(e.target instanceof HTMLInputElement)) remove(selected);
   });
   controls.append(
-    group('What this file gives away', list, h('p', { class: 'hint' }, 'Clean shows what it can find and never claims to have found everything. The copy is read again after saving and is only kept if none of this is left.')),
+    group('What this file gives away', list, h('p', { class: 'hint' }, 'Clean shows what it can find and never claims to have found everything. The copy is read again after saving by a second check and is only kept if nothing you chose to remove is left.')),
+    coverage,
     credsRow,
+    keepRow,
     ...(frame ? [group('Areas to cover', count, faceNote, h('p', {}, 'Drag on the picture to add an area. Click one to select it: Delete removes it, arrow keys move it, the corner resizes it.'), h('label', {}, 'Faces: ', style)) ] : []),
   );
   return () => ({
     action: {
       op: 'clean',
       remove_credentials: credits.checked,
+      keep_markup: keepMarkup.checked,
       boxes: boxes.map((x) => ({ rect: x.b, style: x.face ? style.value : 'fill' })),
     },
     title: 'Cleaning',

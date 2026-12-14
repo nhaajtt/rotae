@@ -13,8 +13,6 @@ const TECHNICAL: &[&str] = &[
     "compatible_brands",
     "duration",
     "language",
-    "handler_name",
-    "vendor_id",
     "encoder_options",
     "number_of_frames",
     "number_of_bytes",
@@ -22,7 +20,6 @@ const TECHNICAL: &[&str] = &[
     "_statistics_writing_app",
     "_statistics_writing_date_utc",
     "bps",
-    "timecode",
     "default",
     "forced",
     "title_sort",
@@ -30,7 +27,11 @@ const TECHNICAL: &[&str] = &[
 
 fn classify(key: &str) -> (&'static str, &'static str) {
     let k = key.to_ascii_lowercase();
-    if k.contains("location") || k.contains("gps") || k == "©xyz" || k == "xyz" {
+    if k == "timecode" {
+        ("time", "Timecode")
+    } else if k == "handler_name" || k == "vendor_id" {
+        ("device", "Device or program name")
+    } else if k.contains("location") || k.contains("gps") || k == "©xyz" || k == "xyz" {
         ("location", "GPS position")
     } else if k.contains("creation_time") || k == "date" || k == "year" || k.contains("date") {
         ("time", "Date")
@@ -65,6 +66,15 @@ fn tags(out: &mut Vec<Finding>, t: &serde_json::Value, scope: &str) {
         if val.is_empty() {
             continue;
         }
+        let lk = k.to_ascii_lowercase();
+        // the muxer's own default names are not the maker's
+        let l = val.to_ascii_lowercase();
+        if lk == "handler_name" && ["videohandler", "soundhandler", "subtitlehandler", "audiohandler", "datahandler", "isom"].iter().any(|g| l.contains(g)) {
+            continue;
+        }
+        if lk == "vendor_id" && (val == "[0][0][0][0]" || l == "und") {
+            continue;
+        }
         let (kind, label) = classify(k);
         out.push(f(kind, &format!("{label} ({k}{scope})"), val, true));
     }
@@ -77,8 +87,24 @@ pub fn read(p: &Path) -> Result<Report> {
         bail!("FFmpeg could not read this file");
     }
     let mut out: Vec<Finding> = Vec::new();
+    let mut video_notes = false;
     tags(&mut out, &v["format"]["tags"], "");
     for (i, s) in v["streams"].as_array().into_iter().flatten().enumerate() {
+        match s["codec_type"].as_str() {
+            Some("data") => {
+                out.push(f("location", "Data track (such as GPS or motion telemetry)", format!("stream {i}, {}", s["codec_tag_string"].as_str().unwrap_or("data")), true));
+                continue;
+            }
+            Some("attachment") => {
+                out.push(f("attachment", "Attached file", format!("stream {i}, {}", s["tags"]["filename"].as_str().unwrap_or("file")), true));
+                continue;
+            }
+            _ => {}
+        }
+        if matches!(s["codec_name"].as_str(), Some("h264") | Some("hevc")) && !video_notes {
+            video_notes = true;
+            out.push(f("software", "Video stream notes (SEI)", "the video data can hold notes from the encoder or camera; they are not read and stay in the copy", false));
+        }
         if s["disposition"]["attached_pic"].as_i64() == Some(1) {
             out.push(f("thumbnail", "Cover picture", format!("stream {i}"), true));
             continue;
@@ -90,7 +116,7 @@ pub fn read(p: &Path) -> Result<Report> {
     }
     // the muxer's own mark is not a finding of the file's maker: the proof must not fail on it
     out.retain(|x| !(x.kind == "software" && x.detail.starts_with("Lavf")));
-    Ok(Report { format: "Media".into(), findings: out })
+    Ok(Report { format: "Media".into(), findings: out, ..Default::default() })
 }
 
 pub fn clean(src: &Path, out: &Path) -> Result<()> {
@@ -130,3 +156,15 @@ pub fn clean(src: &Path, out: &Path) -> Result<()> {
     a.push(out.to_string_lossy().into_owned());
     tools::ffmpeg(&a, 0.0, &|_| {})
 }
+
+pub const LOOKED: &[&str] = &[
+    "tags: title, artist, comments, dates, position, device and program names",
+    "cover pictures, chapters, attached files",
+    "data tracks such as GPS or motion telemetry",
+    "timecode",
+];
+pub const NOT_LOOKED: &[&str] = &[
+    "notes the encoder or camera put inside the video data (SEI); they stay",
+    "the pictures and sound themselves (faces, voices, spoken names)",
+    "subtitle text (kept: it is content)",
+];

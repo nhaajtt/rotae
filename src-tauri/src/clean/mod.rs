@@ -39,6 +39,12 @@ pub(crate) fn f(kind: &str, label: &str, detail: impl Into<String>, removable: b
 pub struct Report {
     pub format: String,
     pub findings: Vec<Finding>,
+    /// What this format is looked into for, from the code that does it.
+    #[serde(default)]
+    pub looked: Vec<String>,
+    /// What is not looked into for this format.
+    #[serde(default)]
+    pub not_looked: Vec<String>,
 }
 
 /// An area of a picture to cover: [left, top, width, height] as fractions of the picture as it is shown.
@@ -58,6 +64,9 @@ pub struct Options {
     pub remove_credentials: bool,
     #[serde(default)]
     pub boxes: Vec<CoverBox>,
+    /// PDF: keep drawings, stamps and typed notes (signatures and filled-in pages are made with them).
+    #[serde(default)]
+    pub keep_markup: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -153,7 +162,13 @@ pub fn scan(p: &Path) -> Result<Scan> {
             },
         }
     }
-    Ok(Scan { report, faces, faces_note, picture: is_picture(p), private })
+    let animated = is_picture(p) && load(p).is_ok_and(|d| pic::is_animated(&d));
+    if animated {
+        faces = None;
+        private.clear();
+        faces_note = Some("This picture is animated: Clean cannot cover areas in it, only remove its details.".into());
+    }
+    Ok(Scan { report, faces, faces_note, picture: is_picture(p) && !animated, private })
 }
 
 /// A face box [left, top, right, bottom] as a cover box [x, y, w, h], with room around the face for hair and chin.
@@ -211,13 +226,16 @@ fn load(p: &Path) -> Result<Vec<u8>> {
 }
 
 pub fn read(p: &Path) -> Result<Report> {
-    match ext(p).as_str() {
-        "jpg" | "jpeg" | "png" | "webp" => pic::read(&load(p)?),
-        "pdf" => pdf::read(&load(p)?),
-        "docx" | "xlsx" | "pptx" => office::read(&load(p)?),
-        e if supported(p) && !e.is_empty() => av::read(p),
+    let (mut r, looked, not_looked) = match ext(p).as_str() {
+        "jpg" | "jpeg" | "png" | "webp" => (pic::read(&load(p)?)?, pic::LOOKED, pic::NOT_LOOKED),
+        "pdf" => (pdf::read(&load(p)?)?, pdf::LOOKED, pdf::NOT_LOOKED),
+        "docx" | "xlsx" | "pptx" => (office::read(&load(p)?)?, office::LOOKED, office::NOT_LOOKED),
+        e if supported(p) && !e.is_empty() => (av::read(p)?, av::LOOKED, av::NOT_LOOKED),
         _ => bail!("Clean does not know this kind of file yet"),
-    }
+    };
+    r.looked = looked.iter().map(|s| s.to_string()).collect();
+    r.not_looked = not_looked.iter().map(|s| s.to_string()).collect();
+    Ok(r)
 }
 
 /// Writes a clean copy next to the original and proves it by reading the copy again.
@@ -234,12 +252,16 @@ pub fn clean(p: &Path, o: &Options) -> Result<Done> {
         match ext(p).as_str() {
             "jpg" | "jpeg" | "png" | "webp" if covered => {
                 let tmp = crate::naming::temp_file(&ext(p));
-                let r = cover(p, &o.boxes, &tmp).and_then(|_| Ok(std::fs::write(&out, pic::clean(&load(&tmp)?, o)?)?));
+                let orig = load(p)?;
+                if pic::is_animated(&orig) {
+                    bail!("this picture is animated; covering would keep only its first frame, so Clean does not cover animated pictures");
+                }
+                let r = cover(p, &o.boxes, &tmp).and_then(|_| Ok(std::fs::write(&out, pic::with_profile_of(&orig, pic::clean(&load(&tmp)?, o)?))?));
                 let _ = std::fs::remove_file(&tmp);
                 r?
             }
             "jpg" | "jpeg" | "png" | "webp" => std::fs::write(&out, pic::clean(&load(p)?, o)?)?,
-            "pdf" => std::fs::write(&out, pdf::clean(&load(p)?)?)?,
+            "pdf" => std::fs::write(&out, pdf::clean(&load(p)?, o)?)?,
             "docx" | "xlsx" | "pptx" => std::fs::write(&out, office::clean(&load(p)?)?)?,
             _ => av::clean(p, &out)?,
         }
@@ -257,7 +279,7 @@ pub fn clean(p: &Path, o: &Options) -> Result<Done> {
         }
     };
     // the proof: nothing removable that the user chose to remove may still be in the copy
-    let wanted = |x: &Finding| x.removable && (x.kind != "credentials" || o.remove_credentials);
+    let wanted = |x: &Finding| x.removable && (x.kind != "credentials" || o.remove_credentials) && !(o.keep_markup && x.kind == "markup");
     let left: Vec<_> = after.findings.iter().filter(|x| wanted(x)).collect();
     if !left.is_empty() {
         let names = left.iter().map(|x| x.label.clone()).collect::<Vec<_>>().join(", ");
