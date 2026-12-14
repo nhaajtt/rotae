@@ -74,14 +74,14 @@ impl Font {
     pub fn load(doc: &Document, f: &Dictionary) -> Option<Font> {
         let sub = get(doc, f, b"Subtype").and_then(|o| o.as_name().ok()).unwrap_or(b"");
         let mut font =
-            Font { two_byte: false, widths: BTreeMap::new(), default_width: 0.0, std: None, courier: false, std_only: false, ascent: 800.0, descent: -200.0, scale: 1.0 };
+            Font { two_byte: false, widths: BTreeMap::new(), default_width: 0.0, std: None, courier: false, std_only: false, ascent: 800.0, descent: -250.0, scale: 1.0 };
         let set_asc = |font: &mut Font, d: Option<&Dictionary>| {
             if let Some(d) = d {
                 if let Some(a) = get(doc, d, b"Ascent").and_then(num) {
-                    font.ascent = a.clamp(700.0, 950.0);
+                    font.ascent = a.clamp(750.0, 1000.0);
                 }
                 if let Some(a) = get(doc, d, b"Descent").and_then(num) {
-                    font.descent = a.clamp(-300.0, -100.0);
+                    font.descent = a.clamp(-500.0, -250.0);
                 }
             }
         };
