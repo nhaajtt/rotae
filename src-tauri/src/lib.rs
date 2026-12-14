@@ -35,6 +35,10 @@ pub fn log_dir() -> std::path::PathBuf {
 /// Appends a timestamped line to the log; the file is rotated at 1 MB.
 pub fn log(msg: &str) {
     use std::io::Write;
+    // the tests run on a developer's own PC: their lines don't belong in the real log
+    if cfg!(test) {
+        return;
+    }
     static LOCK: Mutex<()> = Mutex::new(());
     let _g = LOCK.lock();
     let dir = log_dir();

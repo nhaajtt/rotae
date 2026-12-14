@@ -2,9 +2,9 @@
 #
 #   irm https://rotae.nhaajt.com/install.ps1 | iex
 #
-# What it does: asks GitHub for the newest Rotae release, downloads the installer from
-# that release, checks its SHA-256 against the one GitHub publishes, then installs it quietly
-# for your user only (no admin), with an icon on the desktop and the command rotae in new terminals.
+# What it does: reads the checksum list of the newest Rotae release on GitHub, downloads the installer
+# that list names, checks its SHA-256 against it, then installs it quietly for your user only
+# (no admin), with an icon on the desktop and the command rotae in new terminals.
 # Then Rotae itself downloads what its actions use and isn't here yet: FFmpeg, qpdf, speech to text,
 # background removal, 4x enlargement and the program-analysis tools, each from its makers' release and
 # checked before it is used (about 730 MB, the first time). Run it again to update.
@@ -20,18 +20,17 @@
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
     Write-Host 'Rotae: looking up the newest release...'
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'rotae-install' }
-    $asset = $release.assets | Where-Object { $_.name -match '_x64-setup\.exe$' } | Select-Object -First 1
-    if (-not $asset) { throw 'No Windows installer found in the newest release.' }
-
-    $url = [string]$asset.browser_download_url
-    if (-not $url.StartsWith("https://github.com/$repo/releases/download/")) { throw "Unexpected download address: $url" }
-    if ([string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'The release does not publish a SHA-256, so the download cannot be checked.' }
+    # a plain file of the release, not GitHub's API, which answers only 60 times an hour per address
+    $sums = Invoke-WebRequest -Uri "https://github.com/$repo/releases/latest/download/SHA256SUMS" -UseBasicParsing
+    $text = if ($sums.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($sums.Content) } else { [string]$sums.Content }
+    if ($text -notmatch '(?m)^([0-9a-fA-F]{64}) [ *](Rotae_(\d+\.\d+\.\d+)_x64-setup\.exe)\s*$') { throw 'The newest release has no Windows installer with a checksum.' }
     $expected = $Matches[1].ToLower()
+    $name = $Matches[2]
+    $version = $Matches[3]
 
-    $file = Join-Path ([IO.Path]::GetTempPath()) $asset.name
-    Write-Host ("Rotae: downloading {0} ({1:N0} MB)..." -f $release.tag_name, ($asset.size / 1MB))
-    Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
+    $file = Join-Path ([IO.Path]::GetTempPath()) $name
+    Write-Host "Rotae: downloading $version..."
+    Invoke-WebRequest -Uri "https://github.com/$repo/releases/download/v$version/$name" -OutFile $file -UseBasicParsing
 
     # not Get-FileHash: Windows PowerShell opened from PowerShell 7 doesn't find it
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -56,7 +55,7 @@
     Write-Host 'Rotae: getting everything its actions use (about 730 MB the first time)...'
     $extras = Start-Process -FilePath $app -ArgumentList '--install-addons' -NoNewWindow -Wait -PassThru
     Start-Process -FilePath $app
-    Write-Host "Rotae $($release.tag_name) is installed. It lives in the tray by the clock: drag a file and hold Shift." -ForegroundColor Green
+    Write-Host "Rotae $version is installed. It lives in the tray by the clock: drag a file and hold Shift." -ForegroundColor Green
     Write-Host 'Open it from the desktop or the Start menu, or type rotae in a terminal.'
     if ($extras.ExitCode -ne 0) {
       Write-Host 'Some of the extras above did not arrive. Run the same command again to get them, or use Settings > Add-ons.' -ForegroundColor Yellow

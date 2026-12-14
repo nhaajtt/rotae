@@ -144,8 +144,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
   install_mac "$@"
   exit 0
 fi
-API="https://api.github.com/repos/$REPO/releases/latest"
-PREFIX="https://github.com/$REPO/releases/download/"
+RELEASES="https://github.com/$REPO/releases"
 WANT_APPIMAGE=0
 PENTEST=0
 for a in "$@"; do
@@ -181,47 +180,26 @@ if [ "$kind" != "appimage" ] && [ -z "$SUDO" ] && [ "$(id -u)" -ne 0 ]; then
   kind="appimage"
 fi
 case "$kind" in
-  deb) pattern='_amd64\.deb$' ;;
-  rpm) pattern='\.x86_64\.rpm$' ;;
-  *) pattern='_amd64\.AppImage$' ;;
+  deb) pattern='Rotae_[0-9.]*_amd64\.deb' ;;
+  rpm) pattern='Rotae-[0-9.]*-1\.x86_64\.rpm' ;;
+  *) pattern='Rotae_[0-9.]*_amd64\.AppImage' ;;
 esac
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 say "looking up the newest release..."
-curl -fsSL --proto '=https' -H 'User-Agent: rotae-install' "$API" -o "$tmp/release.json" || fail "GitHub didn't answer. Check the internet connection."
+# the release's checksum list: a plain file, not GitHub's API, which answers only 60 times an hour per address
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$tmp/SHA256SUMS" "$RELEASES/latest/download/SHA256SUMS" ||
+  fail "GitHub didn't answer. Check the internet connection."
+line="$(grep -E "^[0-9a-f]{64} [ *]$pattern\$" "$tmp/SHA256SUMS" | head -n 1)" || true
+[ -n "$line" ] || fail "the newest release has no Linux $kind package with a checksum yet."
+expected="${line%% *}"
+name="${line##*[ *]}"
+version="$(printf '%s' "$name" | sed -E 's/^Rotae[_-]([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
 
-# name, address and SHA-256 of the asset whose name matches; python3 when present, else plain text tools
-pick() {
-  if have python3; then
-    python3 - "$tmp/release.json" "$pattern" <<'PY'
-import json, re, sys
-r = json.load(open(sys.argv[1]))
-for a in r.get("assets", []):
-    if re.search(sys.argv[2], a.get("name", "")):
-        print(r.get("tag_name", ""))
-        print(a["name"]); print(a["browser_download_url"]); print(a.get("digest") or "")
-        break
-PY
-  else
-    tr ',' '\n' < "$tmp/release.json" | grep -E '"(tag_name|name|browser_download_url|digest)"' | sed -E 's/^[^:]*: *"?([^"]*)"?.*$/\1/' |
-      awk -v p="$pattern" 'NR==1{tag=$0;next} {buf[++n]=$0} END{for(i=1;i<=n;i++) if(buf[i] ~ p){print tag; print buf[i]; for(j=i+1;j<=i+3&&j<=n;j++){ if(buf[j] ~ /^https:/) url=buf[j]; if(buf[j] ~ /^sha256:/) d=buf[j] } print url; print d; exit}}'
-  fi
-}
-info="$(pick)" || true
-tag="$(printf '%s\n' "$info" | sed -n 1p)"
-name="$(printf '%s\n' "$info" | sed -n 2p)"
-url="$(printf '%s\n' "$info" | sed -n 3p)"
-digest="$(printf '%s\n' "$info" | sed -n 4p)"
-[ -n "$name" ] && [ -n "$url" ] || fail "the newest release has no Linux $kind package yet."
-case "$url" in "$PREFIX"*) ;; *) fail "unexpected download address: $url" ;; esac
-case "$name" in */* | *..*) fail "unexpected file name: $name" ;; esac
-expected="$(printf '%s' "$digest" | sed -n 's/^sha256:\([0-9a-fA-F]\{64\}\)$/\1/p' | tr 'A-F' 'a-f')"
-[ -n "$expected" ] || fail "the release doesn't publish a SHA-256, so the download can't be checked."
-
-say "downloading $tag ($name)..."
-curl -fL --proto '=https' --proto-redir '=https' --retry 2 -o "$tmp/$name" "$url" || fail "the download didn't complete."
+say "downloading $version ($name)..."
+curl -fL --proto '=https' --proto-redir '=https' --retry 2 -o "$tmp/$name" "$RELEASES/download/v$version/$name" || fail "the download didn't complete."
 actual="$(sha256sum "$tmp/$name" | cut -d' ' -f1)"
 [ "$actual" = "$expected" ] || fail "SHA-256 does not match (expected $expected, got $actual). Nothing was installed."
 say "SHA-256 matches."
@@ -299,5 +277,5 @@ if [ "$PENTEST" -eq 1 ]; then
   fi
 fi
 
-say "$tag is installed. Open it from your apps menu; it lives in the system tray."
+say "$version is installed. Open it from your apps menu; it lives in the system tray."
 say "To use it: drag a file to the glowing strip at the right edge of the screen (on X11 you can also hold Shift while dragging)."

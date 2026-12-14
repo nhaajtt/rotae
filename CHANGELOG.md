@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1
+
+- The add-ons (UPX, qpdf, YARA-X, capa, FLOSS) no longer fail with "no download for this system found". Rotae used to look up each one's newest version on GitHub, which answers only 60 lookups an hour for a whole home; now it knows the exact version and checksum of each.
+- The install command for Windows and Linux doesn't use those lookups any more either.
+
 ## 1.4.0
 
 - A new look for the whole app on Windows and Linux (the Mac app keeps its own). The wheel is real glass now: it bends what is on your screen behind it, and the file

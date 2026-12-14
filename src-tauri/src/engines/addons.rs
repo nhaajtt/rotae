@@ -1,5 +1,5 @@
 //! Add-ons Rotae downloads on request (analysis tools, FFmpeg, AI models, Whisper): where they
-//! come from, how they are checked (pinned SHA-256 or the digest GitHub publishes), where they are
+//! come from, how they are checked (a known SHA-256, or the one FFmpeg's builders publish), where they are
 //! kept, and the Settings › Add-ons commands. security.rs and the other engines only ask
 //! `tool_path` / `tool_file` whether something is installed.
 
@@ -11,35 +11,47 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 // --- The table of add-ons ---------------------------------
 
-/// tool id, GitHub repo or address, words the download's name must have (`!word`: must not), exe name
-pub const TOOLS: &[(&str, &str, &str, &str)] = &[
-    // FFmpeg is not shipped inside the app; this downloads the official Windows build on request
-    ("ffmpeg", "BtbN/FFmpeg-Builds", "win64-gpl.zip", "ffmpeg.exe"),
-    ("capa", "mandiant/capa", "windows", "capa.exe"),
-    ("floss", "mandiant/flare-floss", "windows", "floss.exe"),
-    ("upx", "upx/upx", "win64", "upx.exe"),
-    ("qpdf", "qpdf/qpdf", "msvc64", "qpdf.exe"),
-    ("yara", "VirusTotal/yara-x", "x86_64-pc-windows !capi", "yr.exe"),
-    // whisper.cpp's "latest" release often has no Windows build, so a build that has one is named
-    ("whisper", "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip", "", "whisper-cli.exe"),
-    ("upscale", "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip", "", "realesrgan-ncnn-vulkan.exe"),
-    ("ai", "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip", "", "onnxruntime.dll"),
+/// tool id, address of its Windows build, exe name. Every address names one version, so nothing has to
+/// be looked up: GitHub answers only 60 lookups an hour for a whole home or office.
+pub const TOOLS: &[(&str, &str, &str)] = &[
+    // FFmpeg is not shipped inside the app; this downloads the official Windows build on request. Its
+    // builds are replaced every day, so its checksum comes from the list next to it (`FFMPEG_SUMS`)
+    ("ffmpeg", "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip", "ffmpeg.exe"),
+    ("capa", "https://github.com/mandiant/capa/releases/download/v10.0.0/capa-v10.0.0-windows.zip", "capa.exe"),
+    ("floss", "https://github.com/mandiant/flare-floss/releases/download/v3.2.0/floss-v3.2.0-windows.zip", "floss.exe"),
+    ("upx", "https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-win64.zip", "upx.exe"),
+    ("qpdf", "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc64.zip", "qpdf.exe"),
+    ("yara", "https://github.com/VirusTotal/yara-x/releases/download/v1.25.0/yara-x-v1.25.0-x86_64-pc-windows-msvc.zip", "yr.exe"),
+    ("whisper", "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip", "whisper-cli.exe"),
+    ("upscale", "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip", "realesrgan-ncnn-vulkan.exe"),
+    ("ai", "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip", "onnxruntime.dll"),
 ];
 
-/// SHA-256 of whole downloads, for named ones whose files aren't all in `PINNED`.
-#[cfg(not(windows))]
-const ARCHIVES: &[(&str, &str)] = &[("whisper", "7978ec026fa2da4c0618ef05cab45316406f93fe34aa51889a3c88e66711baa0")];
-#[cfg(windows)]
-const ARCHIVES: &[(&str, &str)] = &[("whisper", "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b")];
+/// The checksums FFmpeg's builders publish beside each day's builds.
+const FFMPEG_SUMS: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256";
 
-/// Whether a release's file is the one `want` describes.
-fn is_wanted(name: &str, want: &str) -> bool {
-    let name = name.to_lowercase();
-    (name.ends_with(".zip") || name.ends_with(".tar.gz"))
-        && want.split(' ').all(|w| match w.strip_prefix('!') {
-            Some(not) => !name.contains(not),
-            None => name.contains(w),
-        })
+/// SHA-256 of whole downloads whose files aren't all in `PINNED`.
+#[cfg(not(windows))]
+const ARCHIVES: &[(&str, &str)] = &[
+    ("capa", "96cb5115f495024a478b0e9f9f77f9027058155589235fbd4c50e7382055fcca"),
+    ("floss", "c449366960b688769b6510662cd6db6a3bf9edada4e8a8878056becd324df52c"),
+    ("yara", "d41f47bf8f22fd68c70ca4d72c1d26276a81b247b23afb48acc19944ac2a3cd8"),
+    ("whisper", "7978ec026fa2da4c0618ef05cab45316406f93fe34aa51889a3c88e66711baa0"),
+];
+#[cfg(windows)]
+const ARCHIVES: &[(&str, &str)] = &[
+    ("capa", "8712991044321dbb2a5b0d60f7a5327a50c9c30a295e7ddb5c1088cb17fb59df"),
+    ("floss", "c0c73bb99d043fedd8e913038b65d1591fd6308cd938d8a91df87b733b369af5"),
+    ("upx", "9ff51d1646153b33e8c595b02a4f042fe76be6e7f0abcb752918373ac1f9af04"),
+    ("qpdf", "ca71e0cf021ba87613d791ac4c5ce735c10b6e21aee3ed1dae40a87f48cb7e30"),
+    ("yara", "9798c3bcb81652df005f00b9b72e92732c998e925a2973dbd2558ad6f5ccc0ea"),
+    ("whisper", "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b"),
+];
+
+/// The SHA-256 a list in `sha256sum` form gives for one file.
+fn listed_sum(list: &str, file: &str) -> Option<String> {
+    let (sum, _) = list.lines().filter_map(|l| l.split_once(char::is_whitespace)).find(|(_, name)| name.trim_start_matches([' ', '*']).trim_end() == file)?;
+    (sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sum.to_lowercase())
 }
 
 /// Files some tools need besides the program: (url, file name, smallest plausible size).
@@ -81,25 +93,24 @@ pub fn linux_hint(id: &str) -> Option<&'static str> {
     })
 }
 
-/// Linux builds of the add-ons that are downloaded, as in `TOOLS`: where from, and the words the
-/// download's name must have. Named addresses are pinned below.
+/// Linux builds of the add-ons that are downloaded, one named version each, as in `TOOLS`.
 #[cfg(not(windows))]
-fn linux_source(id: &str) -> Option<(&'static str, &'static str)> {
+fn linux_source(id: &str) -> Option<&'static str> {
     Some(match id {
-        "capa" => ("mandiant/capa", "linux !arm64 !py"),
-        "floss" => ("mandiant/flare-floss", "linux !arm64 !py"),
-        "yara" => ("VirusTotal/yara-x", "x86_64-unknown-linux !capi"),
+        "capa" => "https://github.com/mandiant/capa/releases/download/v10.0.0/capa-v10.0.0-linux.zip",
+        "floss" => "https://github.com/mandiant/flare-floss/releases/download/v3.2.0/floss-v3.2.0-linux.zip",
+        "yara" => "https://github.com/VirusTotal/yara-x/releases/download/v1.25.0/yara-x-v1.25.0-x86_64-unknown-linux-gnu.tar.gz",
         // whisper.cpp publishes no Linux program; .github/workflows/whisper-linux.yml builds it
-        "whisper" => ("https://github.com/nhaajtt/rotae/releases/download/whisper-1.9.6/whisper-cli-linux-x64.tar.gz", ""),
-        "upscale" => ("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip", ""),
-        "ai" => ("https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-1.22.0.tgz", ""),
+        "whisper" => "https://github.com/nhaajtt/rotae/releases/download/whisper-1.9.6/whisper-cli-linux-x64.tar.gz",
+        "upscale" => "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
+        "ai" => "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-1.22.0.tgz",
         _ => return None,
     })
 }
 
 /// The program (or library) file an add-on provides on this system.
 fn exe_name(id: &str) -> Option<&'static str> {
-    let win = TOOLS.iter().find(|t| t.0 == id)?.3;
+    let win = TOOLS.iter().find(|t| t.0 == id)?.2;
     if cfg!(windows) {
         return Some(win);
     }
@@ -134,7 +145,6 @@ pub fn tool_file(id: &str, name: &str) -> Option<PathBuf> {
 const WHISPER_MODEL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin";
 
 /// SHA-256 of the files from pinned downloads (anything else is refused and deleted).
-/// Tools that follow GitHub's latest release are checked against the digest GitHub publishes.
 #[cfg(not(windows))]
 const PINNED: &[(&str, &str, &str)] = &[
     ("ai", "libonnxruntime.so.1.22.0", "3da6146e14e7b8aaec625dde11d6114c7457c87a5f93d744897da8781e35c673"),
@@ -193,7 +203,7 @@ fn find_file(dir: &Path, file: &str, depth: u32) -> Option<PathBuf> {
     None
 }
 
-/// Downloads the latest Windows release of a tool from GitHub into the tools folder.
+/// Downloads a tool from its makers' release into the tools folder.
 pub fn install_tool(id: &str) -> Result<PathBuf> {
     // a second click while the first download runs would delete its files
     static BUSY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -211,28 +221,13 @@ pub fn install_tool(id: &str) -> Result<PathBuf> {
 
 fn install_tool_once(id: &str) -> Result<PathBuf> {
     #[allow(unused_variables)]
-    let (_, source, want, _) = *TOOLS.iter().find(|t| t.0 == id).context("unknown tool")?;
+    let (_, url, _) = *TOOLS.iter().find(|t| t.0 == id).context("unknown tool")?;
     #[cfg(not(windows))]
     if let Some(hint) = linux_hint(id) {
         bail!("{}", missing(id, hint));
     }
     #[cfg(not(windows))]
-    let (source, want) = linux_source(id).context("unknown tool")?;
-    let mut digest = ARCHIVES.iter().find(|a| a.0 == id).map(|a| a.1.to_string());
-    let url = if source.starts_with("https://") {
-        source.to_string()
-    } else {
-        let api = super::tools::quiet(&curl())
-            .args(["-sL", "--max-time", "30", "-H", "User-Agent: Rotae"])
-            .arg(format!("https://api.github.com/repos/{source}/releases/latest"))
-            .output()?;
-        let v: serde_json::Value = serde_json::from_slice(&api.stdout).context("GitHub didn't answer")?;
-        let asset = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(|n| is_wanted(n, want)))).context("no download for this system found")?;
-        digest = Some(
-            asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).context("GitHub didn't publish a checksum for this download, so it wasn't installed")?.to_lowercase(),
-        );
-        asset["browser_download_url"].as_str().context("no download link")?.to_string()
-    };
+    let url = linux_source(id).context("unknown tool")?;
     // build the new copy next to the old one; a failed or tampered download leaves the working one alone
     let dir = tools_dir().join(id);
     let new = tools_dir().join(format!("{id}.new"));
@@ -240,7 +235,15 @@ fn install_tool_once(id: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(&new)?;
     let r = (|| -> Result<()> {
         let zip = new.join("download.zip");
-        download(&url, &zip, 1000)?;
+        let mut digest = ARCHIVES.iter().find(|a| a.0 == id).map(|a| a.1.to_string());
+        if id == "ffmpeg" {
+            let list = new.join("checksums.txt");
+            download(FFMPEG_SUMS, &list, 64)?;
+            let file = url.rsplit('/').next().unwrap_or_default();
+            digest = Some(listed_sum(&std::fs::read_to_string(&list)?, file).context("FFmpeg's builders didn't publish a checksum for this download, so it wasn't installed")?);
+            let _ = std::fs::remove_file(&list);
+        }
+        download(url, &zip, 1000)?;
         if let Some(want) = &digest {
             if &super::files::sha256(&zip)? != want {
                 bail!("the download didn't match its published checksum, so it wasn't installed");
@@ -412,48 +415,25 @@ pub async fn tools_install(id: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn want(id: &str) -> &'static str {
-        TOOLS.iter().find(|t| t.0 == id).unwrap().2
+    #[test]
+    fn reads_the_sum_of_one_file() {
+        let (a, b) = ("a".repeat(64), "B".repeat(64));
+        let list = format!("{a}  ffmpeg-win64-gpl-shared.zip\n{b} *ffmpeg-win64-gpl.zip\r\nshort  other.zip\n");
+        assert_eq!(listed_sum(&list, "ffmpeg-win64-gpl.zip"), Some("b".repeat(64)));
+        assert_eq!(listed_sum(&list, "other.zip"), None);
+        assert_eq!(listed_sum(&list, "win64-gpl.zip"), None);
     }
 
     #[test]
-    fn picks_the_program_for_this_processor() {
-        let names = [
-            "yara-x-capi-v1.25.0-aarch64-pc-windows-msvc.zip",
-            "yara-x-capi-v1.25.0-x86_64-pc-windows-msvc.zip",
-            "yara-x-v1.25.0-aarch64-pc-windows-msvc.zip",
-            "yara-x-v1.25.0-x86_64-pc-windows-msvc.zip",
-            "yara-x-v1.25.0-x86_64-unknown-linux-gnu.gz",
-        ];
-        let picked: Vec<_> = names.into_iter().filter(|n| is_wanted(n, want("yara"))).collect();
-        assert_eq!(picked, ["yara-x-v1.25.0-x86_64-pc-windows-msvc.zip"]);
-        assert!(is_wanted("ffmpeg-master-latest-win64-gpl.zip", want("ffmpeg")));
-        assert!(!is_wanted("ffmpeg-master-latest-win64-gpl-shared.zip", want("ffmpeg")));
-        assert!(is_wanted("qpdf-12.4.3-msvc64.zip", want("qpdf")));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn picks_the_linux_program() {
-        let pick = |id: &str, names: &[&'static str]| -> Vec<&'static str> { names.iter().copied().filter(|n| is_wanted(n, linux_source(id).unwrap().1)).collect() };
-        let capa = ["capa-v10.0.0-linux-arm64.zip", "capa-v10.0.0-linux-py313.zip", "capa-v10.0.0-linux.zip", "capa-v10.0.0-windows.zip", "capa-v10.0.0-macos.zip"];
-        assert_eq!(pick("capa", &capa), ["capa-v10.0.0-linux.zip"]);
-        let yara = [
-            "yara-x-capi-v1.25.0-x86_64-unknown-linux-gnu.tar.gz",
-            "yara-x-v1.25.0-aarch64-unknown-linux-gnu.tar.gz",
-            "yara-x-v1.25.0-x86_64-unknown-linux-gnu.tar.gz",
-            "yara-x-v1.25.0-x86_64-pc-windows-msvc.zip",
-        ];
-        assert_eq!(pick("yara", &yara), ["yara-x-v1.25.0-x86_64-unknown-linux-gnu.tar.gz"]);
-    }
-
-    /// A named download isn't checked against GitHub, so its checksum has to be in this file.
-    #[test]
-    fn every_named_download_has_a_checksum() {
-        for (id, source, ..) in TOOLS.iter().filter(|t| t.1.starts_with("https://")) {
-            let sum = ARCHIVES.iter().any(|a| a.0 == *id) || PINNED.iter().any(|p| p.0 == *id);
-            assert!(sum, "{id}: {source}");
-            assert!(!purpose(id).is_empty());
+    fn every_download_has_a_checksum() {
+        for (id, url, _) in TOOLS {
+            assert!(url.starts_with("https://"), "{id}");
+            assert!(!purpose(id).is_empty(), "{id}");
+            #[cfg(not(windows))]
+            if linux_source(id).is_none() {
+                continue;
+            }
+            assert!(*id == "ffmpeg" || ARCHIVES.iter().any(|a| a.0 == *id) || PINNED.iter().any(|p| p.0 == *id), "{id}: {url}");
         }
     }
 }
