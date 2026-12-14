@@ -375,8 +375,61 @@ fn strip_page(doc: &mut Document, pid: ObjectId, keep_markup: bool) {
     }
 }
 
+/// How many fonts, pictures, patterns and the like each page lists in its resources.
+fn resource_entries(doc: &Document) -> Vec<usize> {
+    let mut v = Vec::new();
+    for (_, pid) in doc.get_pages() {
+        let mut n = 0;
+        if let Ok((res, ids)) = doc.get_page_resources(pid) {
+            let mut dicts: Vec<&Dictionary> = res.into_iter().collect();
+            dicts.extend(ids.into_iter().filter_map(|id| doc.get_object(id).ok().and_then(|o| o.as_dict().ok())));
+            for r in dicts {
+                for (_, sub) in r.iter() {
+                    n += dict(doc, sub).map(|d| d.len()).unwrap_or(0);
+                }
+            }
+        }
+        v.push(n);
+    }
+    v
+}
+
+fn refs_in(o: &Object, out: &mut std::collections::BTreeSet<ObjectId>) {
+    match o {
+        Object::Reference(id) => {
+            out.insert(*id);
+        }
+        Object::Array(a) => a.iter().for_each(|x| refs_in(x, out)),
+        Object::Dictionary(d) => d.iter().for_each(|(_, x)| refs_in(x, out)),
+        Object::Stream(s) => s.dict.iter().for_each(|(_, x)| refs_in(x, out)),
+        _ => {}
+    }
+}
+
+/// Objects the file text holds ("12 0 obj") that something points to but that did not load: the file's index lists
+/// too few objects, and a copy written from what did load would lose them.
+fn unloaded_objects(d: &[u8], doc: &Document) -> usize {
+    let mut wanted = std::collections::BTreeSet::new();
+    doc.objects.values().for_each(|o| refs_in(o, &mut wanted));
+    wanted.retain(|id| !doc.objects.contains_key(id));
+    if wanted.is_empty() {
+        return 0;
+    }
+    wanted
+        .iter()
+        .filter(|(n, g)| {
+            let pat = format!("{n} {g} obj");
+            d.windows(pat.len()).enumerate().any(|(i, w)| w == pat.as_bytes() && (i == 0 || !d[i - 1].is_ascii_digit()))
+        })
+        .count()
+}
+
 pub fn clean(d: &[u8], o: &Options) -> Result<Vec<u8>> {
     let mut doc = open(d)?;
+    if unloaded_objects(d, &doc) > 0 {
+        bail!("this PDF has parts that Clean cannot read (its index of objects is incomplete), so a copy would not be the same document; no copy was made");
+    }
+    let before = resource_entries(&doc);
     doc.trailer.remove(b"Info");
     doc.trailer.remove(b"ID");
     doc.trailer.remove(b"Prev");
@@ -427,6 +480,11 @@ pub fn clean(d: &[u8], o: &Options) -> Result<Vec<u8>> {
         }
     }
     doc.prune_objects();
+    // the object count in the file follows the objects that are left
+    doc.renumber_objects();
+    if resource_entries(&doc).iter().zip(&before).any(|(a, b)| a < b) {
+        bail!("this PDF is built in a way Clean cannot rewrite without changing how its pages look, so no copy was made");
+    }
     let mut out = Vec::new();
     doc.save_to(&mut out).map_err(|e| anyhow::anyhow!("the clean PDF could not be written: {e}"))?;
     Ok(out)
