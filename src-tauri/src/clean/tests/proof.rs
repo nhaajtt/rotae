@@ -64,7 +64,9 @@ fn judge(format: &str, src: &[u8], out: &[u8], after: &Report, places: &[Place])
 }
 
 fn run(format: &str, file: &str, bytes: &[u8], places: &[Place], o: &Options) {
-    let d = TestDir::new(&format!("proof-{format}"));
+    // two tests of one format run side by side: each gets a folder of its own
+    let who: String = std::thread::current().name().unwrap_or("t").chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let d = TestDir::new(&format!("proof-{format}-{who}"));
     let src = d.join(file);
     std::fs::write(&src, bytes).unwrap();
     let done = clean(&src, o).unwrap_or_else(|e| panic!("{format}: clean failed: {e:#}"));
