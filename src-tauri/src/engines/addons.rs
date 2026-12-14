@@ -58,6 +58,18 @@ fn tool_extras(id: &str) -> &'static [(&'static str, &'static str, u64)] {
                 "face_detection_yunet_2023mar.onnx",
                 200_000,
             ),
+            // PP-OCRv5 mobile text finder, Apache-2.0, 4,826,518 bytes; makers' ONNX file, PaddlePaddle/PP-OCRv5_mobile_det_onnx at e6f4fa85f00e168c862bc462aebca69eef9b3d3d
+            (
+                "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx",
+                "ppocrv5_mobile_det.onnx",
+                4_000_000,
+            ),
+            // PP-OCRv5 mobile Latin recogniser, Apache-2.0, 8,042,023 bytes; PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx at 89d3a50e2c27e2e7cceeab0e944c25c807d5db4f
+            (
+                "https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx",
+                "ppocrv5_latin_mobile_rec.onnx",
+                7_000_000,
+            ),
         ],
         _ => &[],
     }
@@ -143,6 +155,8 @@ const PINNED: &[(&str, &str, &str)] = &[
     ("ai", "libonnxruntime.so.1.22.0", "3da6146e14e7b8aaec625dde11d6114c7457c87a5f93d744897da8781e35c673"),
     ("ai", "isnet-general-use.onnx", "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a"),
     ("ai", "face_detection_yunet_2023mar.onnx", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
+    ("ai", "ppocrv5_mobile_det.onnx", "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"),
+    ("ai", "ppocrv5_latin_mobile_rec.onnx", "7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498"),
     ("upscale", "realesrgan-ncnn-vulkan", "22c2296a39b40cc43ac92615c827ab6d4b60b7142e8cee59f718e3f8e2cdbda9"),
     ("upscale", "realesrgan-x4plus.bin", "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf"),
     ("upscale", "realesrgan-x4plus.param", "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86"),
@@ -154,6 +168,8 @@ const PINNED: &[(&str, &str, &str)] = &[
     ("ai", "onnxruntime.dll", "579b636403983254346a5c1d80bd28f1519cd1e284cd204f8d4ff41f8d711559"),
     ("ai", "isnet-general-use.onnx", "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a"),
     ("ai", "face_detection_yunet_2023mar.onnx", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
+    ("ai", "ppocrv5_mobile_det.onnx", "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"),
+    ("ai", "ppocrv5_latin_mobile_rec.onnx", "7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498"),
     ("upscale", "realesrgan-ncnn-vulkan.exe", "07e49f7cbb4ede01ae4dd4c399d3a7e5846e3d2085c3128eff881e55cb7b1a0c"),
     ("upscale", "realesrgan-x4plus.bin", "713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf"),
     ("upscale", "realesrgan-x4plus.param", "35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86"),

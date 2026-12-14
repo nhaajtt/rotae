@@ -298,6 +298,73 @@ pub fn find(t: &str) -> Vec<Hit> {
     out
 }
 
+/// Digits that a reader mixes up with letters.
+fn confusable(c: char) -> Option<char> {
+    match c {
+        'O' | 'o' | 'D' | 'Q' => Some('0'),
+        'I' | 'l' | '|' | 'i' => Some('1'),
+        'Z' | 'z' => Some('2'),
+        'S' | 's' => Some('5'),
+        'G' | 'b' => Some('6'),
+        'B' => Some('8'),
+        'g' | 'q' => Some('9'),
+        _ => None,
+    }
+}
+
+/// The text with the letters a reader mixes up with digits put back, inside runs that are mostly digits (a card
+/// number read as `4111 1111 1l11 1111`). Every letter is one byte before and after, so ranges stay valid.
+fn digits_restored(t: &str) -> Option<String> {
+    let chars: Vec<(usize, char)> = t.char_indices().collect();
+    let mut out = String::with_capacity(t.len());
+    let mut changed = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let in_run = |c: char| c.is_ascii_digit() || c == ' ' || c == '-' || confusable(c).is_some();
+        if !in_run(chars[i].1) || chars[i].1 == ' ' {
+            out.push(chars[i].1);
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < chars.len() && in_run(chars[j].1) {
+            j += 1;
+        }
+        let run = &chars[i..j];
+        let digits = run.iter().filter(|c| c.1.is_ascii_digit()).count();
+        let alnum = run.iter().filter(|c| c.1.is_ascii_alphanumeric()).count();
+        // the run has to be a number that is mostly right: at least nine characters, three quarters digits
+        let ok = alnum >= 9 && digits * 4 >= alnum * 3 && run.iter().all(|c| c.1.is_ascii());
+        for &(_, c) in run {
+            match confusable(c).filter(|_| ok) {
+                Some(d) => {
+                    out.push(d);
+                    changed = true;
+                }
+                None => out.push(c),
+            }
+        }
+        i = j;
+    }
+    changed.then_some(out)
+}
+
+/// Like `find`, for text a reader made out of a picture: one wrong letter does not lose a number. The flag is true for
+/// a hit that only appears when the letters a reader confuses with digits (O/0, I/1, S/5, B/8) are put right: the
+/// window says "looks like" for those.
+pub fn find_read(t: &str) -> Vec<(Hit, bool)> {
+    let mut out: Vec<(Hit, bool)> = find(t).into_iter().map(|h| (h, false)).collect();
+    if let Some(fixed) = digits_restored(t) {
+        for h in find(&fixed) {
+            if out.iter().all(|(o, _)| h.range.start >= o.range.end || h.range.end <= o.range.start) {
+                out.push((h, true));
+            }
+        }
+    }
+    out.sort_by_key(|(h, _)| h.range.start);
+    out
+}
+
 /// CRC-16/CCITT-FALSE as EMVCo QR codes use it.
 fn crc16(b: &[u8]) -> u16 {
     let mut c = 0xFFFFu16;
@@ -514,13 +581,17 @@ mod tests {
         let pos = corpus(800);
         let neg = look_alikes(800);
         let (mut tp, mut fnn, mut fp) = (0, 0, 0);
-        for (text, spans) in &pos {
+        let names = ["card", "IBAN", "Vietnamese ID", "phone (Vietnam)", "phone (US)", "e-mail", "key (AWS)", "card with spaces"];
+        let mut per = [[0usize; 2]; 8];
+        for (idx, (text, spans)) in pos.iter().enumerate() {
             let hits = find(text);
             for (a, b) in spans {
                 if hits.iter().any(|h| h.range.start < *b && h.range.end > *a) {
                     tp += 1;
+                    per[idx % 8][0] += 1;
                 } else {
                     fnn += 1;
+                    per[idx % 8][1] += 1;
                     eprintln!("missed: {text:?}");
                 }
             }
@@ -534,6 +605,9 @@ mod tests {
                 eprintln!("false alarm: {t:?} -> {:?}", h.iter().map(|x| (x.kind, &t[x.range.clone()])).collect::<Vec<_>>());
             }
         }
+        for (n, p) in names.iter().zip(per) {
+            eprintln!("rule {n}: hits {} of {} (missed {})", p[0], p[0] + p[1], p[1]);
+        }
         let recall = tp as f64 / (tp + fnn) as f64;
         let precision = tp as f64 / (tp + fp + fp_neg) as f64;
         eprintln!(
@@ -546,5 +620,37 @@ mod tests {
         );
         assert!(recall >= 0.97, "recall {recall}");
         assert!(precision >= 0.95, "precision {precision}");
+    }
+
+    #[test]
+    fn one_wrong_letter_from_the_reader_does_not_lose_a_card_number() {
+        // 4111 1111 1111 1111 as a reader may write it
+        for t in [
+            "card 4111 1111 1l11 1111",
+            "card 4111 1111 1111 111I",
+            "card 4l11 1111 1111 1111",
+            "card 4000 O566 5566 5556",
+            "card 4000 0S66 5566 5556",
+            "card 4012 B888 8888 1881",
+            "card 4012 8888 8888 188I",
+        ] {
+            let h = find_read(t);
+            assert_eq!(h.len(), 1, "{t}: {h:?}");
+            assert_eq!((h[0].0.kind, h[0].1), ("payment card number", true), "{t}");
+        }
+        // read right: no "looks like"
+        let h = find_read("card 4111 1111 1111 1111");
+        assert_eq!((h.len(), h[0].1), (1, false));
+        // honest text with letters and digits stays quiet
+        for t in [
+            "Order SB2024X7 shipped on 2024-05-06",
+            "Call ISBN 978-3-16-148410-0 now",
+            "Flight BA2490 gate B12, seat 31S",
+            "SHA 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            "Room OIL5SB8 is free",
+            "Lorem ipsum 12 SOS BOSS dolor",
+        ] {
+            assert!(find_read(t).iter().all(|x| !x.1), "{t}: {:?}", find_read(t));
+        }
     }
 }

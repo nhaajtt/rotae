@@ -710,5 +710,26 @@ fn a_qr_code_with_a_mail_address_is_found_covered_and_gone() {
     assert!(scan(&done.output).unwrap().private.is_empty());
 }
 
+#[test]
+fn a_card_number_in_the_text_of_a_picture_is_found_covered_and_gone() {
+    crate::testdir::need_add_on("ai", Some(ocr::REC));
+    crate::testdir::need_add_on("ai", Some(ocr::DET));
+    let d = TestDir::new("clean-ocr-cover");
+    let src = d.join("Photo.png");
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/ocr-private.png"), &src).unwrap();
+    let s = scan(&src).unwrap();
+    assert_eq!(s.private.len(), 1, "{:?}", s.private);
+    assert!(s.private[0].label.contains("card"), "{:?}", s.private);
+    assert!(s.text_note.as_deref().is_some_and(|n| n.contains("Look for more yourself")), "{:?}", s.text_note);
+    let boxes = s.private.iter().map(|b| CoverBox { rect: b.rect, style: "fill".into() }).collect();
+    let done = clean(&src, &Options { boxes, ..Default::default() }).unwrap();
+    assert_eq!(done.private_left, Some(0));
+    // the other lines are still readable: only the number was covered
+    let again = ocr::read(&image::open(&done.output).unwrap().to_rgb8()).unwrap();
+    let all: String = again.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
+    assert!(all.contains("Meeting moved") && all.contains("Invoice 20418"), "{all}");
+    assert!(!all.contains("4111") && !all.contains("1111"), "the number is still readable");
+}
+
 mod indep;
 mod proof;

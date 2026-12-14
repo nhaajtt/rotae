@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 mod av;
+mod ocr;
 mod office;
 mod pdf;
 mod pic;
@@ -100,6 +101,8 @@ pub struct Scan {
     pub picture: bool,
     /// Private data found in the picture by rules (QR codes of banks, mail, phones), as cover boxes.
     pub private: Vec<PrivateBox>,
+    /// What the text reading did, in plain words ("2 things found; look for more yourself"); None when it was not tried.
+    pub text_note: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -144,6 +147,29 @@ fn qr_boxes(img: &::image::DynamicImage) -> Vec<PrivateBox> {
     out
 }
 
+/// Whether the text reader (two models of the AI add-on) is installed.
+fn reader_here() -> bool {
+    crate::engines::addons::tool_path("ai").is_some() && [ocr::DET, ocr::REC].iter().all(|m| crate::engines::addons::tool_file("ai", m).is_some())
+}
+
+/// Private data in the text of a picture, found by reading the text and checking it with the rules, as the areas
+/// it covers. A number the reader got slightly wrong is labelled "looks like".
+fn text_boxes(img: &::image::DynamicImage) -> Result<(Vec<PrivateBox>, usize)> {
+    let rgb = img.to_rgb8();
+    let (w, h) = (rgb.width(), rgb.height());
+    let mut out = Vec::new();
+    let mut unsure = 0;
+    for line in ocr::read(&rgb)? {
+        unsure += usize::from(line.score < 0.8);
+        for (hit, looks) in rules::find_read(&line.text) {
+            let (from, to) = (line.text[..hit.range.start].chars().count(), line.text[..hit.range.end].chars().count());
+            let label = if looks { format!("Looks like a {}", hit.kind) } else { format!("{}{}", hit.kind[..1].to_uppercase(), &hit.kind[1..]) };
+            out.push(PrivateBox { rect: line.span(from, to, 2.0, w, h), label });
+        }
+    }
+    Ok((out, unsure))
+}
+
 pub fn is_picture(p: &Path) -> bool {
     matches!(ext(p).as_str(), "jpg" | "jpeg" | "png" | "webp")
 }
@@ -151,9 +177,25 @@ pub fn is_picture(p: &Path) -> bool {
 pub fn scan(p: &Path) -> Result<Scan> {
     let mut report = read(p)?;
     let (mut faces, mut faces_note, mut private) = (None, None, Vec::new());
+    let mut text_note: Option<String> = None;
     if is_picture(p) {
         if let Ok(im) = crate::engines::image::open(p) {
             private = qr_boxes(&im);
+            if reader_here() {
+                match text_boxes(&im) {
+                    Ok((v, unsure)) => {
+                        text_note = Some(format!(
+                            "Text in the picture was read: {} found. Reading can miss text, and it reads English and most Latin writing well but Vietnamese letters with a tone mark poorly. Look for more yourself.{}",
+                            if v.is_empty() { "no private items".to_string() } else { format!("{} thing{}", v.len(), if v.len() == 1 { "" } else { "s" }) },
+                            if unsure > 0 { format!(" {unsure} line{} could only be read with doubt.", if unsure == 1 { "" } else { "s" }) } else { String::new() }
+                        ));
+                        private.extend(v);
+                    }
+                    Err(e) => text_note = Some(format!("Text in the picture could not be read: {e}")),
+                }
+            } else {
+                text_note = Some("Text in the picture is not read: the AI add-on is not installed (Settings, Add-ons).".into());
+            }
             for b in &private {
                 report.findings.push(f("private", &b.label, "in the picture; covered when you save", true));
             }
@@ -170,9 +212,10 @@ pub fn scan(p: &Path) -> Result<Scan> {
     if animated {
         faces = None;
         private.clear();
+        text_note = None;
         faces_note = Some("This picture is animated: Clean cannot cover areas in it, only remove its details.".into());
     }
-    Ok(Scan { report, faces, faces_note, picture: is_picture(p) && !animated, private })
+    Ok(Scan { report, faces, faces_note, picture: is_picture(p) && !animated, private, text_note })
 }
 
 /// A face box [left, top, right, bottom] as a cover box [x, y, w, h], with room around the face for hair and chin.
@@ -298,7 +341,11 @@ pub fn clean(p: &Path, o: &Options) -> Result<Done> {
     } else {
         None
     };
-    let private_left = if covered { crate::engines::image::open(&out).ok().map(|i| qr_boxes(&i).len()) } else { None };
+    let private_left = if covered {
+        crate::engines::image::open(&out).ok().map(|i| qr_boxes(&i).len() + if reader_here() { text_boxes(&i).map(|v| v.0.len()).unwrap_or(0) } else { 0 })
+    } else {
+        None
+    };
     Ok(Done { output: out, before, after, removed, faces_left, private_left })
 }
 

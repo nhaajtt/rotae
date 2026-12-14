@@ -40,7 +40,7 @@ fn runtime() -> Result<()> {
     Ok(())
 }
 
-fn session(cache: &'static OnceLock<Mutex<Session>>, model: &str) -> Result<&'static Mutex<Session>> {
+pub(crate) fn session(cache: &'static OnceLock<Mutex<Session>>, model: &str) -> Result<&'static Mutex<Session>> {
     if let Some(s) = cache.get() {
         return Ok(s);
     }

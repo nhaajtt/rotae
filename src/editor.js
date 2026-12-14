@@ -310,6 +310,7 @@ function clean() {
   let selected = null;
   const list = h('ul', { class: 'findings', 'aria-label': 'What this file gives away' }, h('li', {}, 'Looking…'));
   const faceNote = h('p', {});
+  const textNote = h('p', { role: 'status' });
   const style = h('select', { 'aria-label': 'How to cover faces' }, h('option', { value: 'fill' }, 'Solid (cannot be undone)'), h('option', { value: 'mosaic' }, 'Mosaic (can sometimes be partly undone)'), h('option', { value: 'blur' }, 'Blur (can sometimes be partly undone)'));
   const credits = h('input', { type: 'checkbox', id: 'creds' });
   const credsRow = h('label', { class: 'row', hidden: '' }, credits, ' Also remove Content Credentials (who made or changed the picture, signed)');
@@ -408,7 +409,12 @@ function clean() {
       if (marks.length) keepRow.append(` (${marks.map((m) => m.detail.split(' ')[0]).join(' + ')} on the pages)`);
       const items = (a) => h('ul', {}, ...(a || []).map((x) => h('li', {}, x)));
       coverage.replaceChildren(h('p', { class: 'hint' }, 'Looked into:'), items(s.report.looked), h('p', { class: 'hint' }, 'Not looked into:'), items(s.report.not_looked));
-      (s.private || []).forEach((p) => add(p.rect, false));
+      (s.private || []).forEach((p) => {
+        const x = add(p.rect, false);
+        x.el.title = p.label;
+        x.el.setAttribute('aria-label', `${p.label}, to cover. Delete removes it, arrow keys move it.`);
+      });
+      if (s.text_note) textNote.textContent = s.text_note;
       if (s.faces) {
         s.faces.forEach((b) => add(b, true));
         faceNote.textContent = s.faces.length ? `${s.faces.length} face${s.faces.length === 1 ? '' : 's'} found. Check every box: Rotae can miss faces and can box things that are not faces.` : 'No faces found. Rotae can miss faces; look at the picture yourself.';
@@ -427,7 +433,7 @@ function clean() {
     credsRow,
     keepRow,
     notesRow,
-    ...(frame ? [group('Areas to cover', count, faceNote, h('p', {}, 'Drag on the picture to add an area. Click one to select it: Delete removes it, arrow keys move it, the corner resizes it.'), h('label', {}, 'Faces: ', style)) ] : []),
+    ...(frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area. Click one to select it: Delete removes it, arrow keys move it, the corner resizes it.'), h('label', {}, 'Faces: ', style)) ] : []),
   );
   return () => ({
     action: {
