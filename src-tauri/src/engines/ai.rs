@@ -50,6 +50,16 @@ pub(crate) fn session(cache: &'static OnceLock<Mutex<Session>>, model: &str) -> 
     Ok(cache.get_or_init(|| Mutex::new(s)))
 }
 
+/// Like `session`, for a model that is part of the program itself.
+pub(crate) fn session_from_memory(cache: &'static OnceLock<Mutex<Session>>, model: &[u8]) -> Result<&'static Mutex<Session>> {
+    if let Some(s) = cache.get() {
+        return Ok(s);
+    }
+    runtime()?;
+    let s = Session::builder()?.commit_from_memory(model)?;
+    Ok(cache.get_or_init(|| Mutex::new(s)))
+}
+
 /// NCHW float tensor from an RGB image, normalised per channel.
 fn tensor(img: &image::RgbImage, mean: [f32; 3], std: [f32; 3], scale: f32) -> Result<Tensor<f32>> {
     let (w, h) = img.dimensions();

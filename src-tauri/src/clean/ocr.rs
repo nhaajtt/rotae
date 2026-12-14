@@ -13,6 +13,10 @@ use std::sync::{Mutex, OnceLock};
 pub const DET: &str = "ppocrv5_mobile_det.onnx";
 pub const REC: &str = "ppocrv5_latin_mobile_rec.onnx";
 const DICT: &str = include_str!("../../resources/ocr/latin-dict.json");
+/// The second reader, which can write every Vietnamese letter: EasyOCR `latin_g2` (Apache-2.0), exported to ONNX and
+/// reduced to 8-bit weights; its character list is the one in EasyOCR's own configuration.
+static REC_G2: &[u8] = include_bytes!("../../resources/ocr/latin-g2-rec-int8.onnx");
+const DICT_G2: &str = include_str!("../../resources/ocr/latin-g2-chars.json");
 
 /// One line of text found in a picture.
 #[derive(Clone, Debug)]
@@ -65,6 +69,22 @@ impl Line {
 #[cfg(test)]
 pub const LATIN_LACKS_VIETNAMESE: usize = 90;
 
+fn dict_g2() -> &'static Vec<String> {
+    static D: OnceLock<Vec<String>> = OnceLock::new();
+    D.get_or_init(|| {
+        let mut v: Vec<String> = serde_json::from_str(DICT_G2).unwrap_or_default();
+        v.insert(0, String::new()); // the blank of the CTC decoder
+        v
+    })
+}
+
+/// Whether the text holds a letter that the Latin reader has no output for: only the second reader can have written it.
+fn has_letter_only_g2_writes(t: &str) -> bool {
+    static L: OnceLock<std::collections::HashSet<char>> = OnceLock::new();
+    let l = L.get_or_init(|| dict().iter().flat_map(|s| s.chars()).collect());
+    t.chars().any(|c| c.is_alphabetic() && !l.contains(&c))
+}
+
 fn dict() -> &'static Vec<String> {
     static D: OnceLock<Vec<String>> = OnceLock::new();
     D.get_or_init(|| {
@@ -98,6 +118,12 @@ fn resize_bilinear(src: &[f32], w: usize, h: usize, ch: usize, nw: usize, nh: us
         }
     }
     out
+}
+
+/// Rounds floats between 0 and 1 to the 8-bit steps a picture has, as OpenCV does after scaling.
+fn to_u8_steps(mut v: Vec<f32>) -> Vec<f32> {
+    v.iter_mut().for_each(|x| *x = (*x * 255.0).round().clamp(0.0, 255.0) / 255.0);
+    v
 }
 
 /// The picture as floats in blue, green, red order (the makers' reader gives BGR), 0 to 1.
@@ -205,7 +231,7 @@ fn find_boxes(img: &RgbImage) -> Result<Vec<[P; 4]>> {
     }
     let snap = |v: usize| ((v as f32 / 32.0).round_ties_even() as usize * 32).max(32);
     let (nh, nw) = (snap(nh), snap(nw));
-    let small = resize_bilinear(&bgr_floats(img), w, h, 3, nw, nh);
+    let small = to_u8_steps(resize_bilinear(&bgr_floats(img), w, h, 3, nw, nh));
     let (mean, std) = ([0.485f32, 0.456, 0.406], [0.229f32, 0.224, 0.225]);
     let mut data = vec![0f32; 3 * nw * nh];
     for i in 0..nw * nh {
@@ -294,6 +320,22 @@ fn find_boxes(img: &RgbImage) -> Result<Vec<[P; 4]>> {
     Ok(boxes)
 }
 
+/// The four weights of the cubic kernel (a = -0.75, as OpenCV) for the pixels at -1, 0, 1, 2 round a point `t` past pixel 0.
+fn cubic(t: f32) -> [f32; 4] {
+    let a = -0.75f32;
+    let k = |d: f32| {
+        let d = d.abs();
+        if d <= 1.0 {
+            ((a + 2.0) * d - (a + 3.0)) * d * d + 1.0
+        } else if d < 2.0 {
+            ((a * d - 5.0 * a) * d + 8.0 * a) * d - 4.0 * a
+        } else {
+            0.0
+        }
+    };
+    [k(1.0 + t), k(t), k(1.0 - t), k(2.0 - t)]
+}
+
 /// The line cut out of the picture (the quadrilateral straightened), blue, green, red floats and its size.
 fn cut_out(img: &RgbImage, b: &[P; 4]) -> Option<(Vec<f32>, usize, usize)> {
     let d = |a: P, c: P| (a[0] - c[0]).hypot(a[1] - c[1]);
@@ -303,19 +345,27 @@ fn cut_out(img: &RgbImage, b: &[P; 4]) -> Option<(Vec<f32>, usize, usize)> {
         return None;
     }
     let (iw, ih) = (img.width() as i64, img.height() as i64);
-    let px = |x: i64, y: i64, c: usize| img.get_pixel(x.clamp(0, iw - 1) as u32, y.clamp(0, ih - 1) as u32)[2 - c] as f32 / 255.0;
+    let px = |x: i64, y: i64, c: usize| img.get_pixel(x.clamp(0, iw - 1) as u32, y.clamp(0, ih - 1) as u32)[2 - c] as f32;
     let mut out = vec![0f32; w * h * 3];
     for y in 0..h {
         for x in 0..w {
-            let (fx, fy) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            // as OpenCV's perspective warp: the corners of the box are the corners of the straightened line
+            let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
             let top = [b[0][0] + (b[1][0] - b[0][0]) * fx, b[0][1] + (b[1][1] - b[0][1]) * fx];
             let bot = [b[3][0] + (b[2][0] - b[3][0]) * fx, b[3][1] + (b[2][1] - b[3][1]) * fx];
-            let (sx, sy) = (top[0] + (bot[0] - top[0]) * fy - 0.5, top[1] + (bot[1] - top[1]) * fy - 0.5);
+            let (sx, sy) = (top[0] + (bot[0] - top[0]) * fy, top[1] + (bot[1] - top[1]) * fy);
             let (x0, y0) = (sx.floor(), sy.floor());
-            let (tx, ty) = (sx - x0, sy - y0);
+            let (wx, wy) = (cubic(sx - x0), cubic(sy - y0));
             for c in 0..3 {
-                let g = |dx: i64, dy: i64| px(x0 as i64 + dx, y0 as i64 + dy, c);
-                out[(y * w + x) * 3 + c] = (g(0, 0) * (1.0 - tx) + g(1, 0) * tx) * (1.0 - ty) + (g(0, 1) * (1.0 - tx) + g(1, 1) * tx) * ty;
+                let mut acc = 0f32;
+                for (j, wj) in wy.iter().enumerate() {
+                    let mut row = 0f32;
+                    for (i, wi) in wx.iter().enumerate() {
+                        row += wi * px(x0 as i64 + i as i64 - 1, y0 as i64 + j as i64 - 1, c);
+                    }
+                    acc += wj * row;
+                }
+                out[(y * w + x) * 3 + c] = acc.round().clamp(0.0, 255.0) / 255.0;
             }
         }
     }
@@ -342,7 +392,7 @@ fn recognise(crop: &(Vec<f32>, usize, usize)) -> Result<(String, f32, Vec<f32>, 
     let ratio = w as f32 / h as f32;
     let full = (48.0 * ratio.max(320.0 / 48.0)) as usize;
     let rw = ((48.0 * ratio).ceil() as usize).min(full).max(1);
-    let small = resize_bilinear(px, w, h, 3, rw, 48);
+    let small = to_u8_steps(resize_bilinear(px, w, h, 3, rw, 48));
     let mut data = vec![0f32; 3 * 48 * full];
     for y in 0..48 {
         for x in 0..rw {
@@ -378,12 +428,82 @@ fn recognise(crop: &(Vec<f32>, usize, usize)) -> Result<(String, f32, Vec<f32>, 
     Ok((text, if n > 0.0 { sum / n } else { 0.0 }, xs, 1.0 / used))
 }
 
+/// OpenCV's bicubic scaling of one gray plane (replicate border), rounded to 8 bits.
+fn resize_cubic_gray(src: &[u8], w: usize, h: usize, nw: usize, nh: usize) -> Vec<u8> {
+    let mut out = vec![0u8; nw * nh];
+    let (sx, sy) = (w as f32 / nw as f32, h as f32 / nh as f32);
+    let at = |x: i64, y: i64| src[(y.clamp(0, h as i64 - 1) as usize) * w + x.clamp(0, w as i64 - 1) as usize] as f32;
+    for y in 0..nh {
+        let fy = (y as f32 + 0.5) * sy - 0.5;
+        let (y0, wy) = (fy.floor(), cubic(fy - fy.floor()));
+        for x in 0..nw {
+            let fx = (x as f32 + 0.5) * sx - 0.5;
+            let (x0, wx) = (fx.floor(), cubic(fx - fx.floor()));
+            let mut acc = 0f32;
+            for (j, wj) in wy.iter().enumerate() {
+                for (i, wi) in wx.iter().enumerate() {
+                    acc += wj * wi * at(x0 as i64 + i as i64 - 1, y0 as i64 + j as i64 - 1);
+                }
+            }
+            out[y * nw + x] = acc.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
+/// The line read by the second reader (gray, 64 high, as EasyOCR feeds it).
+fn recognise_g2(crop: &(Vec<f32>, usize, usize)) -> Result<(String, f32, Vec<f32>, f32)> {
+    static S: OnceLock<Mutex<Session>> = OnceLock::new();
+    let session = crate::engines::ai::session_from_memory(&S, REC_G2)?;
+    let (px, w, h) = (&crop.0, crop.1, crop.2);
+    let gray: Vec<u8> = px
+        .chunks(3)
+        .map(|p| {
+            let (b, g, r) = ((p[0] * 255.0).round() as u32, (p[1] * 255.0).round() as u32, (p[2] * 255.0).round() as u32);
+            ((r * 4899 + g * 9617 + b * 1868 + 8192) >> 14) as u8
+        })
+        .collect();
+    let nw = ((64.0 * w as f32 / h as f32).ceil() as usize).clamp(16, 20000);
+    let small = resize_cubic_gray(&gray, w, h, nw, 64);
+    let data: Vec<f32> = small.iter().map(|&v| (v as f32 / 255.0 - 0.5) / 0.5).collect();
+    let t = Tensor::from_array(([1usize, 1, 64, nw], data.into_boxed_slice()))?;
+    let mut g = session.lock().unwrap_or_else(|e| e.into_inner());
+    let out = g.run(ort::inputs![t])?;
+    let (shape, v) = out[0].try_extract_tensor::<f32>()?;
+    let classes = *shape.last().unwrap_or(&0) as usize;
+    let d = dict_g2();
+    if classes != d.len() {
+        anyhow::bail!("the second reader and its character list do not belong together ({classes} against {})", d.len());
+    }
+    let steps = (v.len() / classes).max(1) as f32;
+    let (mut text, mut sum, mut n, mut last) = (String::new(), 0f32, 0f32, 0usize);
+    let mut xs = Vec::new();
+    for (k, step) in v.chunks(classes).enumerate() {
+        let (idx, p) = step.iter().enumerate().fold((0, f32::MIN), |a, (i, &p)| if p > a.1 { (i, p) } else { a });
+        if idx != 0 && idx != last {
+            text.push_str(&d[idx]);
+            xs.push(((k as f32 + 0.5) / steps).min(1.0));
+            sum += p.exp();
+            n += 1.0;
+        }
+        last = idx;
+    }
+    Ok((text, if n > 0.0 { sum / n } else { 0.0 }, xs, 1.0 / steps))
+}
+
 /// Every line of readable text in the picture. Nothing read here is logged or stored.
 pub fn read(img: &RgbImage) -> Result<Vec<Line>> {
     let mut out = Vec::new();
     for b in find_boxes(img)? {
         let Some(crop) = cut_out(img, &b) else { continue };
-        let (text, score, xs, step) = recognise(&crop)?;
+        let mut got = recognise(&crop)?;
+        // the Latin reader cannot write most Vietnamese letters: where the second reader wrote one, its line is taken
+        if let Ok(g2) = recognise_g2(&crop) {
+            if has_letter_only_g2_writes(&g2.0) {
+                got = g2;
+            }
+        }
+        let (text, score, xs, step) = got;
         // a line read turned has its characters along the other side: give its whole box
         let turned = {
             let d = |a: P, c: P| (a[0] - c[0]).hypot(a[1] - c[1]);
@@ -433,6 +553,36 @@ mod tests {
         assert!(all.contains("Invoice 20418 is due in thirty days"), "{all}");
         let r = lines[0].rect(img.width(), img.height());
         assert!(r[0] >= 0.0 && r[2] > 0.3 && r[1] + r[3] <= 1.0, "{r:?}");
+    }
+
+    #[test]
+    fn vietnamese_letters_with_tone_marks_are_read() {
+        need();
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/ocr-vi.png");
+        let lines = read(&image::open(p).unwrap().to_rgb8()).unwrap();
+        let all: String = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
+        assert!(all.contains("Nguyễn Văn") && all.contains("phường Tân Định"), "{all}");
+        assert!(all.contains("Hóa đơn số 20418") && all.contains("ba mươi ngày"), "{all}");
+    }
+
+    #[test]
+    fn the_second_reader_runs_and_writes_the_marks() {
+        need();
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/ocr-vi.png");
+        let img = image::open(p).unwrap().to_rgb8();
+        let boxes = find_boxes(&img).unwrap();
+        assert_eq!(boxes.len(), 2);
+        let crop = cut_out(&img, &boxes[0]).unwrap();
+        let (text, score, xs, _) = recognise_g2(&crop).unwrap();
+        assert!(text.contains("Nguyễn") && text.contains("Tân Định"), "{text}");
+        assert!(score > 0.5 && xs.len() == text.chars().count());
+    }
+
+    #[test]
+    fn the_second_reader_list_fits_its_model() {
+        // 351 characters and the blank in front
+        assert_eq!(dict_g2().len(), 352);
+        assert!(has_letter_only_g2_writes("Nguyễn") && !has_letter_only_g2_writes("Nguyen Van, 2024"));
     }
 
     #[test]
