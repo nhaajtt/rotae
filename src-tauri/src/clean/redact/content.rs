@@ -90,6 +90,9 @@ pub struct Walker<'a> {
     /// Text drawn invisible goes entirely: the hidden layer of a scan often lies a little beside the picture.
     pub hide_hidden: bool,
     pub stats: Stats,
+    /// The fonts (by object) that a covered or hidden letter used, and whether one of them is not a separate object.
+    pub covered_fonts: std::collections::BTreeSet<lopdf::ObjectId>,
+    pub covered_inline: bool,
     /// Depth of `q` left open at the end of the instructions walked last.
     pub open_q: usize,
     fonts: HashMap<String, Option<Font>>,
@@ -270,6 +273,8 @@ impl<'a> Walker<'a> {
             whole_mode,
             hide_hidden,
             stats: Stats::default(),
+            covered_fonts: Default::default(),
+            covered_inline: false,
             open_q: 0,
             fonts: HashMap::new(),
             collect: false,
@@ -1051,6 +1056,14 @@ impl<'a> Walker<'a> {
                                     let boxes: Vec<usize> =
                                         if super::planted("no_cut") { Vec::new() } else { (0..self.boxes.len()).filter(|&i| covers_enough(&ab, &self.boxes[i])).collect() };
                                     let hit = !boxes.is_empty();
+                                    if hit || hidden {
+                                        match self.dict_in(res, b"Font").and_then(|fd| fd.get(&name).ok()) {
+                                            Some(Object::Reference(r)) => {
+                                                self.covered_fonts.insert(*r);
+                                            }
+                                            _ => self.covered_inline = true,
+                                        }
+                                    }
                                     if hit {
                                         self.stats.glyphs += 1;
                                     } else if hidden {

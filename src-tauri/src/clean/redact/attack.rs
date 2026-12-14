@@ -581,8 +581,10 @@ fn build_spec(s: &Spec) -> Vec<u8> {
     let pages = doc.new_object_id();
     let font = if s.two_byte {
         let widths: Vec<Object> = (32..127).map(|c| Object::Integer(std14::HELVETICA[c - 32] as i64)).collect();
-        let cf = dictionary! {"Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => "Foo", "DW" => 1000, "W" => vec![Object::Integer(32), Object::Array(widths)]};
-        dictionary! {"Type" => "Font", "Subtype" => "Type0", "BaseFont" => "Foo", "Encoding" => "Identity-H", "DescendantFonts" => vec![Object::Dictionary(cf)]}
+        let ff = doc.add_object(Stream::new(Dictionary::new(), super::fontcut::synthetic(128)));
+        let fdesc = doc.add_object(dictionary! {"Type" => "FontDescriptor", "FontName" => "Foo", "Flags" => 4, "FontBBox" => vec![0.into(), 0.into(), 1000.into(), 1000.into()], "ItalicAngle" => 0, "Ascent" => 800, "Descent" => -200, "CapHeight" => 700, "StemV" => 80, "FontFile2" => ff});
+        let cf = doc.add_object(dictionary! {"Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => "Foo", "CIDToGIDMap" => "Identity", "FontDescriptor" => fdesc, "DW" => 1000, "W" => vec![Object::Integer(32), Object::Array(widths)]});
+        dictionary! {"Type" => "Font", "Subtype" => "Type0", "BaseFont" => "Foo", "Encoding" => "Identity-H", "DescendantFonts" => vec![Object::Reference(cf)]}
     } else {
         dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica"}
     };
@@ -846,3 +848,54 @@ fn whole_lines_leave_nothing_to_measure() {
 }
 
 thread_local!(static WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+#[test]
+fn a_font_that_holds_only_the_letters_of_the_page() {
+    // the covered letters stand nowhere else in the document: after the cut their outlines are gone from the file,
+    // the outlines of the letters that stay are still there
+    let word = "QXZJ";
+    let spec = s_two_byte(word);
+    let o = redact(&build_spec(&spec), &requests(&spec)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(o.pages.iter().all(|p| matches!(p.kind, Kind::Text { .. })), "{:?}", o.pages);
+    let doc = Document::load_mem(&o.pdf).unwrap();
+    let mut found = false;
+    for obj in doc.objects.values() {
+        let Object::Stream(s) = obj else { continue };
+        if !s.dict.has(b"Length1") {
+            continue;
+        }
+        found = true;
+        let bytes = s.decompressed_content().unwrap();
+        let has = |g: usize| {
+            let n = super::fontcut::outline_of(g);
+            bytes.windows(n.len()).any(|w| w == n.as_slice())
+        };
+        for c in word.bytes() {
+            assert!(!has(c as usize), "the outline of {} is still in the font", c as char);
+        }
+        for c in "Alpha end signed the paper Dana sent".bytes().filter(|c| *c != b' ') {
+            assert!(has(c as usize), "the outline of {} is gone", c as char);
+        }
+    }
+    assert!(found, "the font program is not in the copy");
+    assert!(!String::from_utf8_lossy(&o.pdf).contains("QXZJ"));
+}
+
+#[test]
+fn a_font_kind_that_cannot_be_cut_makes_the_page_a_picture() {
+    let spec = s_two_byte("QXZJ");
+    let doc = Document::load_mem(&build_spec(&spec)).unwrap();
+    let ids: Vec<_> = doc.objects.iter().filter(|(_, o)| o.as_dict().is_ok_and(|d| d.has(b"FontFile2"))).map(|(i, _)| *i).collect();
+    assert_eq!(ids.len(), 1);
+    for kind in [b"FontFile".as_slice(), b"FontFile3".as_slice()] {
+        let mut d2 = doc.clone();
+        let d = d2.get_dictionary_mut(ids[0]).unwrap();
+        let v = d.get(b"FontFile2").unwrap().clone();
+        d.remove(b"FontFile2");
+        d.set(kind.to_vec(), v);
+        let mut bytes = Vec::new();
+        d2.save_to(&mut bytes).unwrap();
+        let o = redact(&bytes, &requests(&spec)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(o.pages.iter().all(|p| matches!(&p.kind, Kind::Picture { reason } if reason.contains("cannot be cut"))), "{:?}", o.pages);
+    }
+}

@@ -11,6 +11,7 @@
 mod attack;
 mod content;
 mod font;
+mod fontcut;
 mod layout;
 mod std14;
 #[cfg(test)]
@@ -20,6 +21,7 @@ use anyhow::{anyhow, bail, Result};
 use content::{Mat, Rect, Walker, ID};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Boxes on one page (0-based), each [left, top, width, height] as fractions of the page as it is shown.
@@ -206,6 +208,9 @@ struct Cut {
     letters: usize,
     hidden: usize,
     why_whole: Vec<String>,
+    /// The fonts that a covered letter used, and whether one of them has no object of its own.
+    fonts: std::collections::BTreeSet<ObjectId>,
+    fonts_inline: bool,
     /// The places (user space) of the lines that were laid out anew: what stands there is compared in another way.
     bands: Vec<Rect>,
     count_bands: Vec<Rect>,
@@ -214,7 +219,7 @@ struct Cut {
 
 fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Cut, String> {
     annots_clear(doc, pid, boxes)?;
-    let (mut new_ops, stats, open, covers, empty_boxes, bands) = {
+    let (mut new_ops, stats, open, covers, empty_boxes, bands, fonts, fonts_inline) = {
         let ops = content::decode(doc, pid).map_err(|e| e.0)?;
         let res = match doc.get_page_resources(pid) {
             Ok((Some(r), _)) => r.clone(),
@@ -226,7 +231,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
         let covers: Vec<[(f64, f64); 4]> = w.plan.covers.iter().map(|c| c.pts).collect();
         let empty_boxes: Vec<Rect> = boxes.iter().zip(&w.plan.box_letters).filter(|(_, l)| !**l).map(|(b, _)| *b).collect();
         let bands: Vec<Rect> = w.plan.lines.iter().map(|l| l.band(&page)).collect();
-        (new_ops, w.stats, w.open_q, covers, empty_boxes, bands)
+        (new_ops, w.stats, w.open_q, covers, empty_boxes, bands, w.covered_fonts.clone(), w.covered_inline)
     };
     use lopdf::content::Operation as Op;
     for _ in 0..open {
@@ -256,7 +261,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
     let id = doc.add_object(Object::Stream(s));
     let page = doc.get_object_mut(pid).and_then(|p| p.as_dict_mut()).map_err(|_| "the page cannot be changed".to_string())?;
     page.set("Contents", Object::Reference(id));
-    Ok(Cut { letters: stats.glyphs, hidden: stats.hidden, why_whole: stats.whole, bands, count_bands: stats.count_bands, expected: stats.expected_in_bands })
+    Ok(Cut { fonts, fonts_inline, letters: stats.glyphs, hidden: stats.hidden, why_whole: stats.whole, bands, count_bands: stats.count_bands, expected: stats.expected_in_bands })
 }
 
 /// The page as a picture with the boxes burnt in; the page is replaced by one that holds only that picture.
@@ -427,6 +432,7 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
         let mut doc = base.clone();
         let mut done: Vec<PageOutcome> = Vec::new();
         let mut user_boxes: Vec<Checked> = Vec::new();
+        let mut covered: BTreeMap<usize, (std::collections::BTreeSet<ObjectId>, bool)> = BTreeMap::new();
         for r in req.iter().filter(|r| !r.rects.is_empty()) {
             let Some(&pid) = pages.get(&(r.page as u32 + 1)) else { bail!("the page {} is not in the file", r.page + 1) };
             let geo = visible_box(&doc, pid).zip(rotation(&doc, pid));
@@ -441,6 +447,7 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
                     let (vis, rot) = geo.unwrap_or(([0.0, 0.0, W_DEFAULT, H_DEFAULT], 0));
                     let mut fr = r.rects.clone();
                     fr.extend(c.bands.iter().map(|b| from_user(&vis, rot, b)));
+                    covered.insert(r.page, (c.fonts.clone(), c.fonts_inline));
                     done.push(PageOutcome {
                         page: r.page + 1,
                         kind: Kind::Text { letters: c.letters, hidden_letters: c.hidden, lines_covered_whole: c.why_whole.len(), why_whole: c.why_whole },
@@ -451,6 +458,28 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
                     to_picture(&mut doc, pid, d, r.page, &r.rects)?;
                     done.push(PageOutcome { page: r.page + 1, kind: Kind::Picture { reason } });
                 }
+            }
+        }
+        // every font that a covered letter used is cut down to what the document still shows
+        if !covered.is_empty() {
+            let usage = fontcut::usage(&doc);
+            let all: std::collections::BTreeSet<ObjectId> = covered.values().flat_map(|c| c.0.iter().copied()).collect();
+            let mut bad: BTreeMap<ObjectId, String> = BTreeMap::new();
+            for f in &all {
+                if let Err(why) = fontcut::cut(&mut doc, *f, &usage) {
+                    bad.insert(*f, why);
+                }
+            }
+            let mut trouble = false;
+            for (page, (fonts, inline)) in &covered {
+                let why = if *inline { Some("a font that is not a separate object of the file".to_string()) } else { fonts.iter().find_map(|f| bad.get(f).cloned()) };
+                if let Some(why) = why {
+                    forced.insert(*page, format!("a font that cannot be cut down to the letters still shown ({why}), so the page is a picture"));
+                    trouble = true;
+                }
+            }
+            if trouble {
+                continue;
             }
         }
         doc.prune_objects();
