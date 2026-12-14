@@ -360,7 +360,7 @@ fn excel_hidden_sheets_go() {
         &src,
         zip_of(&[
             ("[Content_Types].xml", r#"<?xml version="1.0"?><Types xmlns="x"><Override PartName="/xl/worksheets/sheet1.xml" ContentType="s"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="s"/></Types>"#),
-            ("xl/workbook.xml", r#"<?xml version="1.0"?><workbook xmlns="x" xmlns:r="r"><sheets><sheet name="Public" sheetId="1" r:id="rId1"/><sheet name="Salaries" sheetId="2" state="hidden" r:id="rId2"/></sheets><definedNames><definedName name="n">Salaries!A1</definedName></definedNames></workbook>"#),
+            ("xl/workbook.xml", r#"<?xml version="1.0"?><workbook xmlns="x" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Public" sheetId="1" r:id="rId1"/><sheet name="Salaries" sheetId="2" state="hidden" r:id="rId2"/></sheets><definedNames><definedName name="n">Salaries!A1</definedName></definedNames></workbook>"#),
             ("xl/_rels/workbook.xml.rels", r#"<?xml version="1.0"?><Relationships xmlns="r"><Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="t" Target="worksheets/sheet2.xml"/></Relationships>"#),
             ("xl/worksheets/sheet1.xml", "<worksheet><sheetData/></worksheet>"),
             ("xl/worksheets/sheet2.xml", "<worksheet><sheetData><row><c><v>SECRET PAY</v></c></row></sheetData></worksheet>"),
@@ -385,9 +385,15 @@ fn xlsx_with_printer() -> Vec<(&'static str, &'static str)> {
             r#"<?xml version="1.0"?><Types xmlns="x"><Override PartName="/xl/workbook.xml" ContentType="w"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="s"/></Types>"#,
         ),
         ("_rels/.rels", r#"<?xml version="1.0"?><Relationships xmlns="r"><Relationship Id="rId1" Type="t" Target="xl/workbook.xml"/></Relationships>"#),
-        ("xl/workbook.xml", r#"<?xml version="1.0"?><workbook xmlns="x" xmlns:r="r"><sheets><sheet name="Public" sheetId="1" r:id="rId1"/></sheets></workbook>"#),
+        (
+            "xl/workbook.xml",
+            r#"<?xml version="1.0"?><workbook xmlns="x" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Public" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+        ),
         ("xl/_rels/workbook.xml.rels", r#"<?xml version="1.0"?><Relationships xmlns="r"><Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/></Relationships>"#),
-        ("xl/worksheets/sheet1.xml", r#"<worksheet xmlns="x" xmlns:r="r"><sheetData/><pageSetup orientation="landscape" r:id="rId1"/></worksheet>"#),
+        (
+            "xl/worksheets/sheet1.xml",
+            r#"<worksheet xmlns="x" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData/><pageSetup orientation="landscape" r:id="rId1"/></worksheet>"#,
+        ),
         (
             "xl/worksheets/_rels/sheet1.xml.rels",
             r#"<?xml version="1.0"?><Relationships xmlns="r"><Relationship Id="rId1" Type="t" Target="../printerSettings/printerSettings1.bin"/></Relationships>"#,
@@ -424,6 +430,81 @@ fn pkg_refuses_a_broken_link_but_not_one_the_original_had() {
     worse.retain(|(n, _)| !n.contains("printerSettings"));
     let e = pkgcheck::check(&good, &zip_of(&worse)).unwrap_err().to_string();
     assert!(e.contains("not kept") && e.contains("target gone"), "{e}");
+}
+
+fn with_part(mut parts: Vec<(&'static str, String)>, name: &str, body: &str) -> Vec<u8> {
+    for p in parts.iter_mut() {
+        if p.0 == name {
+            p.1 = body.to_string();
+        }
+    }
+    let v: Vec<(&str, &str)> = parts.iter().map(|(n, b)| (*n, b.as_str())).collect();
+    zip_of(&v)
+}
+
+fn owned(p: Vec<(&'static str, &'static str)>) -> Vec<(&'static str, String)> {
+    p.into_iter().map(|(n, b)| (n, b.to_string())).collect()
+}
+
+#[test]
+fn pkg_a_part_that_is_not_well_formed_is_a_fault_unless_the_original_had_it() {
+    let good = zip_of(&xlsx_with_printer());
+    // cut in the middle, a broken tag, and an element never closed
+    for (why, body) in [
+        ("cut", "<worksheet xmlns=\"x\"><sheetData><row><c"),
+        ("broken tag", "<worksheet xmlns=\"x\"><sheetData></sheet></worksheet>"),
+        ("unclosed", "<worksheet xmlns=\"x\"><sheetData/>"),
+        ("empty", ""),
+    ] {
+        let bad = with_part(owned(xlsx_with_printer()), "xl/worksheets/sheet1.xml", body);
+        let f = pkgcheck::faults(&bad).unwrap();
+        assert!(f.iter().any(|l| l.starts_with("not well-formed: xl/worksheets/sheet1.xml")), "{why}: {f:?}");
+        let e = pkgcheck::check(&good, &bad).unwrap_err().to_string();
+        assert!(e.contains("not kept") && e.contains("not well-formed"), "{why}: {e}");
+        // the honest file: the original already had that fault, the copy is no worse
+        assert!(pkgcheck::check(&bad, &bad).is_ok(), "{why}");
+    }
+    assert!(pkgcheck::faults(&good).unwrap().is_empty());
+}
+
+#[test]
+fn pkg_a_part_over_the_limit_is_a_fault_and_a_small_one_is_not() {
+    let d = zip_of(&xlsx_with_printer());
+    assert!(pkgcheck::faults_limit(&d, 1 << 20).unwrap().is_empty());
+    let f = pkgcheck::faults_limit(&d, 100).unwrap();
+    assert!(f.iter().any(|l| l.starts_with("part too large to check: ")), "{f:?}");
+}
+
+#[test]
+fn pkg_relationship_prefix_is_read_by_namespace_not_by_letters() {
+    const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const STRICT: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships";
+    // other prefix, valid reference: no fault (the honest file)
+    for ns in [R, STRICT] {
+        let sheet = format!(r#"<worksheet xmlns="x" xmlns:q="{ns}"><sheetData/><pageSetup q:id="rId1"/></worksheet>"#);
+        let ok = with_part(owned(xlsx_with_printer()), "xl/worksheets/sheet1.xml", &sheet);
+        assert!(pkgcheck::faults(&ok).unwrap().is_empty(), "{ns}");
+        // other prefix, missing target: caught
+        let bad = sheet.replace("rId1", "rId9");
+        let f = pkgcheck::faults(&with_part(owned(xlsx_with_printer()), "xl/worksheets/sheet1.xml", &bad)).unwrap();
+        assert!(f.iter().any(|l| l.starts_with("dangling:")), "{ns}: {f:?}");
+    }
+    // a prefix that is not the relationships namespace is not a reference, even when it is called r
+    let other = r#"<worksheet xmlns="x" xmlns:r="urn:something-else"><sheetData/><pageSetup r:id="rId9"/></worksheet>"#;
+    assert!(pkgcheck::faults(&with_part(owned(xlsx_with_printer()), "xl/worksheets/sheet1.xml", other)).unwrap().is_empty());
+}
+
+#[test]
+fn pkg_page_setup_fix_works_with_another_prefix() {
+    let d = TestDir::new("clean-xlsx-printer-q");
+    let src = d.join("Book.xlsx");
+    let sheet = r#"<worksheet xmlns="x" xmlns:q="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData/><pageSetup orientation="landscape" q:id="rId1"/></worksheet>"#;
+    std::fs::write(&src, with_part(owned(xlsx_with_printer()), "xl/worksheets/sheet1.xml", sheet)).unwrap();
+    let done = clean(&src, &Options::default()).unwrap();
+    let out = std::fs::read(&done.output).unwrap();
+    let sh = part(&out, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(sh.contains("landscape") && !sh.contains("q:id"), "{sh}");
+    assert!(pkgcheck::faults(&out).unwrap().is_empty());
 }
 
 // ---- PDF -------------------------------------------------------------------------------------------

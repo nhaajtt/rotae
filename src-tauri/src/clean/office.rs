@@ -824,20 +824,36 @@ fn dropped_rel_ids(rels: &[u8], dropped: &BTreeSet<String>) -> BTreeSet<String> 
 fn drop_dangling_ref(xml: &[u8], gone: &BTreeSet<String>) -> Result<Vec<u8>> {
     let mut r = Reader::from_reader(xml);
     let mut w = Writer::new(Vec::new());
+    let mut ns = super::pkgcheck::NsScope::default();
     loop {
         let ev = r.read_event().context("a sheet is not valid XML")?;
         match &ev {
             Event::Eof => break,
-            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == "pageSetup" => {
-                let mut o = e.to_owned();
-                o.clear_attributes();
-                for a in e.attributes().flatten() {
-                    let is_ref = a.key.as_ref() == "r:id" && a.normalized_value(quick_xml::XmlVersion::Implicit1_0).is_ok_and(|v| gone.contains(v.as_ref()));
-                    if !is_ref {
-                        o.push_attribute(a);
+            Event::Start(e) | Event::Empty(e) => {
+                ns.push(e);
+                let is_start = matches!(ev, Event::Start(_));
+                if e.local_name().as_ref() == "pageSetup" {
+                    let mut o = e.to_owned();
+                    o.clear_attributes();
+                    for a in e.attributes().flatten() {
+                        let key = a.key.as_ref().to_string();
+                        let is_ref =
+                            key.ends_with(":id") && ns.is_rel_attr(&key) && a.normalized_value(quick_xml::XmlVersion::Implicit1_0).is_ok_and(|v| gone.contains(v.as_ref()));
+                        if !is_ref {
+                            o.push_attribute(a);
+                        }
                     }
+                    w.write_event(if is_start { Event::Start(o) } else { Event::Empty(o) })?;
+                } else {
+                    w.write_event(ev.clone())?;
                 }
-                w.write_event(if matches!(ev, Event::Start(_)) { Event::Start(o) } else { Event::Empty(o) })?;
+                if !is_start {
+                    ns.pop();
+                }
+            }
+            Event::End(_) => {
+                ns.pop();
+                w.write_event(ev.clone())?;
             }
             _ => w.write_event(ev.clone())?,
         }

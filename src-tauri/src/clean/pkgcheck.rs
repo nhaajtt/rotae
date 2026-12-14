@@ -8,9 +8,20 @@ use quick_xml::{events::Event, Reader};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read};
 
-fn parts(d: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
+/// The part size above which a part is not read; such a part is a fault of its own.
+const PART_LIMIT: u64 = 256 << 20;
+
+const REL_NS: [&str; 2] = ["http://schemas.openxmlformats.org/officeDocument/2006/relationships", "http://purl.oclc.org/ooxml/officeDocument/relationships"];
+const VML_OFFICE_NS: &str = "urn:schemas-microsoft-com:office:office";
+
+struct Package {
+    parts: BTreeMap<String, Vec<u8>>,
+    too_big: BTreeSet<String>,
+}
+
+fn parts(d: &[u8], limit: u64) -> Result<Package> {
     let mut z = zip::ZipArchive::new(Cursor::new(d))?;
-    let mut m = BTreeMap::new();
+    let mut p = Package { parts: BTreeMap::new(), too_big: BTreeSet::new() };
     for i in 0..z.len() {
         let e = z.by_index(i)?;
         if e.is_dir() {
@@ -18,90 +29,152 @@ fn parts(d: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
         }
         let n = e.name()?.into_owned();
         let mut b = Vec::new();
-        e.take(256 << 20).read_to_end(&mut b)?;
-        m.insert(n, b);
+        e.take(limit + 1).read_to_end(&mut b)?;
+        if b.len() as u64 > limit {
+            p.too_big.insert(n);
+        } else {
+            p.parts.insert(n, b);
+        }
     }
-    Ok(m)
+    Ok(p)
 }
 
 fn attrs(e: &quick_xml::events::BytesStart<'_>) -> Vec<(String, String)> {
     e.attributes().flatten().map(|a| (a.key.as_ref().to_string(), a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|s| s.into_owned()).unwrap_or_default())).collect()
 }
 
-fn rel_ids(rels: &[u8]) -> BTreeSet<String> {
-    let mut r = Reader::from_reader(rels);
-    let mut s = BTreeSet::new();
-    while let Ok(ev) = r.read_event() {
-        match ev {
-            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == "Relationship" => {
-                s.extend(attrs(&e).into_iter().filter(|(k, _)| k == "Id").map(|x| x.1));
+/// The namespace declarations in force while reading an XML part: other programs choose other prefixes than `r:`.
+#[derive(Default)]
+pub(super) struct NsScope {
+    stack: Vec<Vec<(String, String)>>,
+}
+
+impl NsScope {
+    fn decls(e: &quick_xml::events::BytesStart<'_>) -> Vec<(String, String)> {
+        attrs(e).into_iter().filter_map(|(k, v)| if k == "xmlns" { Some((String::new(), v)) } else { k.strip_prefix("xmlns:").map(|p| (p.to_string(), v)) }).collect()
+    }
+    /// Call for a start tag before using `uri_of` on its attributes; keep it until `pop`.
+    pub(super) fn push(&mut self, e: &quick_xml::events::BytesStart<'_>) {
+        self.stack.push(Self::decls(e));
+    }
+    pub(super) fn pop(&mut self) {
+        self.stack.pop();
+    }
+    fn uri_of(&self, prefix: &str) -> Option<&str> {
+        self.stack.iter().rev().flat_map(|d| d.iter().rev()).find(|(p, _)| p == prefix).map(|(_, u)| u.as_str())
+    }
+    /// Whether the attribute is in the relationships namespace (any prefix, either standard).
+    pub(super) fn is_rel_attr(&self, key: &str) -> bool {
+        key.split_once(':').is_some_and(|(p, _)| p != "xmlns" && self.uri_of(p).is_some_and(|u| REL_NS.contains(&u)))
+    }
+    fn is_relid(&self, key: &str) -> bool {
+        key.split_once(':').is_some_and(|(p, l)| l == "relid" && self.uri_of(p) == Some(VML_OFFICE_NS))
+    }
+}
+
+/// Reads every element of an XML part; a part that is not well-formed (error, unclosed element, nothing) is an Err.
+fn walk(data: &[u8], mut cb: impl FnMut(&quick_xml::events::BytesStart<'_>, &NsScope)) -> std::result::Result<(), String> {
+    let mut r = Reader::from_reader(data);
+    let mut ns = NsScope::default();
+    let mut seen_root = false;
+    loop {
+        match r.read_event().map_err(|e| e.to_string())? {
+            Event::Start(e) => {
+                seen_root = true;
+                ns.push(&e);
+                cb(&e, &ns);
             }
-            Event::Eof => break,
+            Event::Empty(e) => {
+                seen_root = true;
+                ns.push(&e);
+                cb(&e, &ns);
+                ns.pop();
+            }
+            Event::End(_) => ns.pop(),
+            Event::Eof => {
+                if !ns.stack.is_empty() {
+                    return Err("an element is not closed".into());
+                }
+                if !seen_root {
+                    return Err("no content".into());
+                }
+                return Ok(());
+            }
             _ => {}
         }
     }
+}
+
+fn rel_ids(rels: &[u8]) -> BTreeSet<String> {
+    let mut s = BTreeSet::new();
+    let _ = walk(rels, |e, _| {
+        if e.local_name().as_ref() == "Relationship" {
+            s.extend(attrs(e).into_iter().filter(|(k, _)| k == "Id").map(|x| x.1));
+        }
+    });
     s
 }
 
-/// All faults of a package, each as one line.
+/// All faults of a package, each as one line. The lines do not carry offsets, so the same fault in the original and in
+/// the copy gives the same line.
 pub fn faults(d: &[u8]) -> Result<BTreeSet<String>> {
-    let p = parts(d)?;
-    let low: BTreeSet<String> = p.keys().map(|n| n.to_lowercase()).collect();
+    faults_limit(d, PART_LIMIT)
+}
+
+pub(super) fn faults_limit(d: &[u8], limit: u64) -> Result<BTreeSet<String>> {
+    let pk = parts(d, limit)?;
+    let p = &pk.parts;
+    let low: BTreeSet<String> = p.keys().chain(pk.too_big.iter()).map(|n| n.to_lowercase()).collect();
     let mut out = BTreeSet::new();
-    for (n, data) in &p {
-        if n.ends_with(".rels") {
-            let base = super::office::rels_owner(n).map(|x| x.0).unwrap_or_default();
-            let mut r = Reader::from_reader(data.as_slice());
-            while let Ok(ev) = r.read_event() {
-                match ev {
-                    Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == "Relationship" => {
-                        let a = attrs(&e);
-                        if a.iter().any(|(k, v)| k == "TargetMode" && v == "External") {
-                            continue;
-                        }
-                        if let Some((_, t)) = a.iter().find(|(k, _)| k == "Target") {
-                            if !t.is_empty() && !t.starts_with('#') && !low.contains(&super::office::resolve(&base, t).to_lowercase()) {
-                                out.insert(format!("target gone: {n} -> {t}"));
-                            }
-                        }
+    for n in &pk.too_big {
+        out.insert(format!("part too large to check: {n}"));
+    }
+    for (n, data) in p {
+        let ln = n.to_lowercase();
+        let is_xml = ln.ends_with(".rels") || ln.ends_with(".xml") || ln.ends_with(".vml");
+        if !is_xml {
+            continue;
+        }
+        let ids = if ln.ends_with(".rels") { BTreeSet::new() } else { p.get(&super::office::rels_of(n)).map(|r| rel_ids(r)).unwrap_or_default() };
+        let base = if ln.ends_with(".rels") { super::office::rels_owner(n).map(|x| x.0).unwrap_or_default() } else { String::new() };
+        let mut found = BTreeSet::new();
+        let res = walk(data, |e, ns| {
+            if ln.ends_with(".rels") {
+                if e.local_name().as_ref() != "Relationship" {
+                    return;
+                }
+                let a = attrs(e);
+                if a.iter().any(|(k, v)| k == "TargetMode" && v == "External") {
+                    return;
+                }
+                if let Some((_, t)) = a.iter().find(|(k, _)| k == "Target") {
+                    if !t.is_empty() && !t.starts_with('#') && !low.contains(&super::office::resolve(&base, t).to_lowercase()) {
+                        found.insert(format!("target gone: {n} -> {t}"));
                     }
-                    Event::Eof => break,
-                    _ => {}
+                }
+            } else {
+                for (k, v) in attrs(e) {
+                    if (ns.is_rel_attr(&k) || ns.is_relid(&k)) && !v.is_empty() && !ids.contains(&v) {
+                        found.insert(format!("dangling: {n} {k}={v}"));
+                    }
                 }
             }
-        } else if n.ends_with(".xml") || n.ends_with(".vml") {
-            let ids = p.get(&super::office::rels_of(n)).map(|r| rel_ids(r)).unwrap_or_default();
-            let mut r = Reader::from_reader(data.as_slice());
-            while let Ok(ev) = r.read_event() {
-                match ev {
-                    Event::Start(e) | Event::Empty(e) => {
-                        for (k, v) in attrs(&e) {
-                            if (k.starts_with("r:") || k == "o:relid") && !v.is_empty() && !ids.contains(&v) {
-                                out.insert(format!("dangling: {n} {k}={v}"));
-                            }
-                        }
-                    }
-                    Event::Eof => break,
-                    _ => {}
-                }
-            }
+        });
+        out.extend(found);
+        if res.is_err() {
+            out.insert(format!("not well-formed: {n}"));
         }
     }
     if let Some(ct) = p.get("[Content_Types].xml") {
-        let mut r = Reader::from_reader(ct.as_slice());
-        while let Ok(ev) = r.read_event() {
-            match ev {
-                Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == "Override" => {
-                    if let Some((_, pn)) = attrs(&e).into_iter().find(|(k, _)| k == "PartName") {
-                        if !low.contains(&pn.trim_start_matches('/').to_lowercase()) {
-                            out.insert(format!("declared but gone: {pn}"));
-                        }
+        let _ = walk(ct, |e, _| {
+            if e.local_name().as_ref() == "Override" {
+                if let Some((_, pn)) = attrs(e).into_iter().find(|(k, _)| k == "PartName") {
+                    if !low.contains(&pn.trim_start_matches('/').to_lowercase()) {
+                        out.insert(format!("declared but gone: {pn}"));
                     }
                 }
-                Event::Eof => break,
-                _ => {}
             }
-        }
+        });
     }
     Ok(out)
 }
