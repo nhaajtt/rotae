@@ -378,6 +378,54 @@ fn excel_hidden_sheets_go() {
     assert!(!String::from_utf8_lossy(&out).contains("SECRET PAY"));
 }
 
+fn xlsx_with_printer() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "[Content_Types].xml",
+            r#"<?xml version="1.0"?><Types xmlns="x"><Override PartName="/xl/workbook.xml" ContentType="w"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="s"/></Types>"#,
+        ),
+        ("_rels/.rels", r#"<?xml version="1.0"?><Relationships xmlns="r"><Relationship Id="rId1" Type="t" Target="xl/workbook.xml"/></Relationships>"#),
+        ("xl/workbook.xml", r#"<?xml version="1.0"?><workbook xmlns="x" xmlns:r="r"><sheets><sheet name="Public" sheetId="1" r:id="rId1"/></sheets></workbook>"#),
+        ("xl/_rels/workbook.xml.rels", r#"<?xml version="1.0"?><Relationships xmlns="r"><Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/></Relationships>"#),
+        ("xl/worksheets/sheet1.xml", r#"<worksheet xmlns="x" xmlns:r="r"><sheetData/><pageSetup orientation="landscape" r:id="rId1"/></worksheet>"#),
+        (
+            "xl/worksheets/_rels/sheet1.xml.rels",
+            r#"<?xml version="1.0"?><Relationships xmlns="r"><Relationship Id="rId1" Type="t" Target="../printerSettings/printerSettings1.bin"/></Relationships>"#,
+        ),
+        ("xl/printerSettings/printerSettings1.bin", "PRINTER NAME ON THE OFFICE NETWORK"),
+    ]
+}
+
+#[test]
+fn pkg_page_setup_does_not_point_to_the_removed_printer_settings() {
+    let d = TestDir::new("clean-xlsx-printer");
+    let src = d.join("Book.xlsx");
+    std::fs::write(&src, zip_of(&xlsx_with_printer())).unwrap();
+    let done = clean(&src, &Options::default()).unwrap();
+    let out = std::fs::read(&done.output).unwrap();
+    assert!(part(&out, "xl/printerSettings/printerSettings1.bin").is_none());
+    let sh = part(&out, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(sh.contains("pageSetup") && sh.contains("landscape") && !sh.contains("r:id"), "{sh}");
+    assert!(pkgcheck::faults(&out).unwrap().is_empty());
+}
+
+#[test]
+fn pkg_refuses_a_broken_link_but_not_one_the_original_had() {
+    // a worksheet that already pointed to a missing relationship: the copy is no worse, so it is handed over
+    let mut parts = xlsx_with_printer();
+    parts.retain(|(n, _)| !n.contains("_rels/sheet1") && !n.contains("printerSettings"));
+    let orig = zip_of(&parts);
+    assert!(!pkgcheck::faults(&orig).unwrap().is_empty());
+    let same = orig.clone();
+    assert!(pkgcheck::check(&orig, &same).is_ok());
+    // a copy that gained a fault is refused, with the reason
+    let good = zip_of(&xlsx_with_printer());
+    let mut worse = xlsx_with_printer();
+    worse.retain(|(n, _)| !n.contains("printerSettings"));
+    let e = pkgcheck::check(&good, &zip_of(&worse)).unwrap_err().to_string();
+    assert!(e.contains("not kept") && e.contains("target gone"), "{e}");
+}
+
 // ---- PDF -------------------------------------------------------------------------------------------
 
 fn pdf_with_secrets() -> Vec<u8> {

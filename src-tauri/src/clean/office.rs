@@ -206,11 +206,13 @@ pub fn read(d: &[u8]) -> Result<Report> {
             out.push(f("hidden", "Hidden sheets", h.iter().map(|x| x.0.clone()).collect::<Vec<_>>().join(", "), true));
         }
     }
-    if pkg.names().any(|n| n.starts_with("xl/comments")) {
-        out.push(f("comment", "Cell notes", "notes attached to cells (kept: delete them in Excel)", false));
+    let cell_notes: usize = pkg.parts.iter().filter(|(n, _)| n.starts_with("xl/comments") && n.ends_with(".xml")).map(|(_, d)| count(d, &["comment"])).sum();
+    if cell_notes > 0 || pkg.names().any(|n| n.starts_with("xl/comments")) {
+        out.push(f("notes", "Cell notes", format!("{cell_notes} note(s) attached to cells; they stay unless you choose to remove them"), true));
     }
-    if pkg.names().any(|n| n.starts_with("ppt/notesSlides/")) {
-        out.push(f("comment", "Speaker notes", "notes under the slides (kept: they may be meant for the audience)", false));
+    let slides_with_notes = pkg.names().filter(|n| n.starts_with("ppt/notesSlides/") && n.ends_with(".xml")).count();
+    if slides_with_notes > 0 {
+        out.push(f("notes", "Speaker notes", format!("{slides_with_notes} slide(s) have notes; they stay unless you choose to remove them"), true));
     }
     if pkg.get("docProps/app.xml").is_some_and(|a| count(a, &["TitlesOfParts", "HeadingPairs"]) > 0) {
         out.push(f("other", "List of sheet, slide and heading names", "in the file's properties (it names hidden sheets too)", true));
@@ -437,8 +439,9 @@ fn drop_rels(xml: &[u8], gone: &dyn Fn(&str) -> bool) -> Result<Vec<u8>> {
     Ok(w.into_inner())
 }
 
-fn part_gone(n: &str, hidden: &[String]) -> bool {
+fn part_gone(n: &str, hidden: &[String], notes: bool) -> bool {
     comment_part(n)
+        || (notes && (n.starts_with("xl/comments") || n.starts_with("ppt/notesSlides/")))
         || n.starts_with("docProps/thumbnail")
         || n == "docProps/custom.xml"
         || n == "xl/calcChain.xml"
@@ -467,7 +470,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// The part a relationship target names, as a package path.
-fn resolve(base: &str, target: &str) -> String {
+pub(super) fn resolve(base: &str, target: &str) -> String {
     let t = percent_decode(target);
     let joined = if let Some(abs) = t.strip_prefix('/') {
         abs.to_string()
@@ -490,7 +493,7 @@ fn resolve(base: &str, target: &str) -> String {
 }
 
 /// "a/b/_rels/c.xml.rels" -> ("a/b", "a/b/c.xml"); "_rels/.rels" -> ("", "").
-fn rels_owner(rels: &str) -> Option<(String, String)> {
+pub(super) fn rels_owner(rels: &str) -> Option<(String, String)> {
     let (dir, file) = rels.rsplit_once('/').map(|(d, f)| (d.to_string(), f.to_string())).unwrap_or((String::new(), rels.to_string()));
     let base = dir.strip_suffix("_rels").map(|b| b.trim_end_matches('/').to_string())?;
     let owner = file.strip_suffix(".rels")?;
@@ -506,7 +509,7 @@ fn rels_owner(rels: &str) -> Option<(String, String)> {
     ))
 }
 
-fn rels_of(part: &str) -> String {
+pub(super) fn rels_of(part: &str) -> String {
     match part.rsplit_once('/') {
         Some((d, f)) => format!("{d}/_rels/{f}.rels"),
         None if part.is_empty() => "_rels/.rels".into(),
@@ -644,7 +647,7 @@ fn compact_sst(xml: &[u8], keep: &BTreeSet<usize>) -> Result<Vec<u8>> {
     Ok(w.into_inner())
 }
 
-pub fn clean(d: &[u8]) -> Result<Vec<u8>> {
+pub fn clean(d: &[u8], remove_notes: bool) -> Result<Vec<u8>> {
     let pkg = load(d)?;
     // hidden sheets: which parts they are
     let mut hidden_parts: Vec<String> = Vec::new();
@@ -672,7 +675,7 @@ pub fn clean(d: &[u8]) -> Result<Vec<u8>> {
     }
     // parts that go: named ones, then everything no relationship reaches any more (a hidden sheet's drawings, notes and tables)
     let names: BTreeSet<String> = pkg.names().map(|n| n.to_string()).collect();
-    let explicit: BTreeSet<String> = names.iter().filter(|n| part_gone(n, &hidden_parts)).cloned().collect();
+    let explicit: BTreeSet<String> = names.iter().filter(|n| part_gone(n, &hidden_parts, remove_notes)).cloned().collect();
     let mut reach: BTreeSet<String> = BTreeSet::new();
     let mut queue = vec![String::new()];
     let mut seen_src: BTreeSet<String> = BTreeSet::new();
@@ -759,6 +762,14 @@ pub fn clean(d: &[u8]) -> Result<Vec<u8>> {
                 compact_sst(data, &used)?
             } else if compact && sheets_kept.iter().any(|(n, _)| n == name) {
                 remap_sheet(data, &remap)?
+            } else if name.starts_with("xl/worksheets/") && name.ends_with(".xml") && pkg.get(&rels_of(name)).is_some() {
+                let gone_ids = dropped_rel_ids(pkg.get(&rels_of(name)).unwrap_or_default(), &dropped);
+                let d2 = if compact && sheets_kept.iter().any(|(n, _)| n == name) { remap_sheet(data, &remap)? } else { data.clone() };
+                if gone_ids.is_empty() {
+                    d2
+                } else {
+                    drop_dangling_ref(&d2, &gone_ids)?
+                }
             } else if name.ends_with(".rels") || name == "[Content_Types].xml" {
                 let base = rels_owner(name).map(|x| x.0).unwrap_or_default();
                 let is_ct = name == "[Content_Types].xml";
@@ -779,7 +790,59 @@ pub fn clean(d: &[u8]) -> Result<Vec<u8>> {
         }
         z.finish()?;
     }
-    Ok(cursor.into_inner())
+    let out = cursor.into_inner();
+    super::pkgcheck::check(d, &out)?;
+    Ok(out)
+}
+
+/// Ids of the relationships (in the relationships file `rels` of `owner`) whose targets are removed.
+fn dropped_rel_ids(rels: &[u8], dropped: &BTreeSet<String>) -> BTreeSet<String> {
+    let base = "xl/worksheets";
+    let mut r = Reader::from_reader(rels);
+    let mut ids = BTreeSet::new();
+    while let Ok(ev) = r.read_event() {
+        match ev {
+            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == "Relationship" => {
+                let a = |k: &str| {
+                    e.attributes()
+                        .flatten()
+                        .find(|x| x.key.local_name().as_ref() == k)
+                        .and_then(|x| x.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok().map(|s| s.into_owned()))
+                };
+                if a("TargetMode").as_deref() != Some("External") && dropped.contains(&resolve(base, &a("Target").unwrap_or_default())) {
+                    ids.insert(a("Id").unwrap_or_default());
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    ids
+}
+
+/// The sheet without the printer-settings reference of its page setup when that part is gone (the attribute is optional).
+fn drop_dangling_ref(xml: &[u8], gone: &BTreeSet<String>) -> Result<Vec<u8>> {
+    let mut r = Reader::from_reader(xml);
+    let mut w = Writer::new(Vec::new());
+    loop {
+        let ev = r.read_event().context("a sheet is not valid XML")?;
+        match &ev {
+            Event::Eof => break,
+            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == "pageSetup" => {
+                let mut o = e.to_owned();
+                o.clear_attributes();
+                for a in e.attributes().flatten() {
+                    let is_ref = a.key.as_ref() == "r:id" && a.normalized_value(quick_xml::XmlVersion::Implicit1_0).is_ok_and(|v| gone.contains(v.as_ref()));
+                    if !is_ref {
+                        o.push_attribute(a);
+                    }
+                }
+                w.write_event(if matches!(ev, Event::Start(_)) { Event::Start(o) } else { Event::Empty(o) })?;
+            }
+            _ => w.write_event(ev.clone())?,
+        }
+    }
+    Ok(w.into_inner())
 }
 
 /// The workbook without its hidden sheets and without names that point into the sheet list.
@@ -832,12 +895,12 @@ pub const LOOKED: &[&str] = &[
     "comments, tracked changes (the copy holds them accepted), hidden sheets and the text only they used",
     "list of sheet and heading names, editing session marks, hidden data blocks, printer settings",
     "photos inside (JPEG, PNG, WebP): position, camera, owner",
-    "links to files on a computer, embedded objects, hidden slides, notes",
+    "links to files on a computer, embedded objects, hidden slides, cell notes and speaker notes (kept unless you choose to remove them)",
     "parts that nothing in the file points to any more",
 ];
 pub const NOT_LOOKED: &[&str] = &[
     "the words in the document, cells and slides (a name typed in the text stays)",
-    "hidden text, cell notes and speaker notes (shown, kept)",
+    "hidden text (shown, kept)",
     "the content of embedded objects and of charts' cached values",
     "pictures of other kinds (TIFF, EMF, WMF, HEIC)",
     "macros (not supported: docx, xlsx and pptx files do not hold any)",

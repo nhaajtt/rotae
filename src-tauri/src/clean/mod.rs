@@ -10,6 +10,7 @@ mod av;
 mod office;
 mod pdf;
 mod pic;
+mod pkgcheck;
 pub mod rules;
 
 /// Largest file this reads into memory (pictures, documents); larger ones are refused, not guessed at.
@@ -67,6 +68,9 @@ pub struct Options {
     /// PDF: keep drawings, stamps and typed notes (signatures and filled-in pages are made with them).
     #[serde(default)]
     pub keep_markup: bool,
+    /// Office: also remove cell notes (Excel) and speaker notes (PowerPoint); they stay unless asked.
+    #[serde(default)]
+    pub remove_notes: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -262,7 +266,7 @@ pub fn clean(p: &Path, o: &Options) -> Result<Done> {
             }
             "jpg" | "jpeg" | "png" | "webp" => std::fs::write(&out, pic::clean(&load(p)?, o)?)?,
             "pdf" => std::fs::write(&out, pdf::clean(&load(p)?, o)?)?,
-            "docx" | "xlsx" | "pptx" => std::fs::write(&out, office::clean(&load(p)?)?)?,
+            "docx" | "xlsx" | "pptx" => std::fs::write(&out, office::clean(&load(p)?, o.remove_notes)?)?,
             _ => av::clean(p, &out)?,
         }
         Ok(())
@@ -279,7 +283,8 @@ pub fn clean(p: &Path, o: &Options) -> Result<Done> {
         }
     };
     // the proof: nothing removable that the user chose to remove may still be in the copy
-    let wanted = |x: &Finding| x.removable && (x.kind != "credentials" || o.remove_credentials) && !(o.keep_markup && x.kind == "markup");
+    let wanted =
+        |x: &Finding| x.removable && (x.kind != "credentials" || o.remove_credentials) && !(o.keep_markup && x.kind == "markup") && !(x.kind == "notes" && !o.remove_notes);
     let left: Vec<_> = after.findings.iter().filter(|x| wanted(x)).collect();
     if !left.is_empty() {
         let names = left.iter().map(|x| x.label.clone()).collect::<Vec<_>>().join(", ");

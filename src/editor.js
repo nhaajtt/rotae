@@ -314,6 +314,9 @@ function clean() {
   const credits = h('input', { type: 'checkbox', id: 'creds' });
   const credsRow = h('label', { class: 'row', hidden: '' }, credits, ' Also remove Content Credentials (who made or changed the picture, signed)');
   const keepMarkup = h('input', { type: 'checkbox', id: 'keepmarkup' });
+  const notesBox = h('input', { type: 'checkbox', id: 'removenotes' });
+  const notesText = h('span', {}, '');
+  const notesRow = h('label', { class: 'row', hidden: '' }, notesBox, ' ', notesText);
   const keepRow = h('label', { class: 'row', hidden: '' }, keepMarkup, ' Keep drawings, stamps and notes (signatures and filled-in pages are made with them)');
   const coverage = h('div', { class: 'coverage' });
   const count = h('span', { class: 'value' }, '0 areas');
@@ -399,6 +402,9 @@ function clean() {
       credsRow.hidden = !s.report.findings.some((f) => f.kind === 'credentials');
       const marks = s.report.findings.filter((f) => f.kind === 'markup');
       keepRow.hidden = !marks.length;
+      const notes = s.report.findings.filter((f) => f.kind === 'notes');
+      notesRow.hidden = !notes.length;
+      notesText.textContent = 'Also remove ' + notes.map((n) => `${n.label.toLowerCase()} (${n.detail.split(' ')[0]})`).join(' and ');
       if (marks.length) keepRow.append(` (${marks.map((m) => m.detail.split(' ')[0]).join(' + ')} on the pages)`);
       const items = (a) => h('ul', {}, ...(a || []).map((x) => h('li', {}, x)));
       coverage.replaceChildren(h('p', { class: 'hint' }, 'Looked into:'), items(s.report.looked), h('p', { class: 'hint' }, 'Not looked into:'), items(s.report.not_looked));
@@ -420,6 +426,7 @@ function clean() {
     coverage,
     credsRow,
     keepRow,
+    notesRow,
     ...(frame ? [group('Areas to cover', count, faceNote, h('p', {}, 'Drag on the picture to add an area. Click one to select it: Delete removes it, arrow keys move it, the corner resizes it.'), h('label', {}, 'Faces: ', style)) ] : []),
   );
   return () => ({
@@ -427,6 +434,7 @@ function clean() {
       op: 'clean',
       remove_credentials: credits.checked,
       keep_markup: keepMarkup.checked,
+      remove_notes: notesBox.checked && !notesRow.hidden,
       boxes: boxes.map((x) => ({ rect: x.b, style: x.face ? style.value : 'fill' })),
     },
     title: 'Cleaning',

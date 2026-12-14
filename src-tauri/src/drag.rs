@@ -129,6 +129,7 @@ pub fn start(app: AppHandle) {
         // a test copy: a file in its data folder takes the hook away without a word
         let kill_file = crate::platform::test_dir().map(|d| d.join("test-kill-hook"));
         let mut last_over = Instant::now();
+        let mut last_pos = (0, 0);
         let close = |app: &AppHandle, s: &mut Option<Session>, why: Why| {
             let ms = s.as_ref().map(|x| (x.sid, x.opened.elapsed().as_millis()));
             if windows::wheel_open() {
@@ -200,6 +201,7 @@ pub fn start(app: AppHandle) {
                         }
                         Ole::Over(px, py) => {
                             x.left = None;
+                            last_pos = (px, py);
                             // a mouse reports up to 1000 moves a second; the page draws once per frame
                             if x.files && last_over.elapsed() >= Duration::from_millis(6) {
                                 last_over = Instant::now();
@@ -207,6 +209,7 @@ pub fn start(app: AppHandle) {
                             }
                         }
                         Ole::Drop(px, py) => {
+                            crate::log(&format!("wheel {}: drop at {px},{py} (last drag-over at {},{}; files known: {})", x.sid, last_pos.0, last_pos.1, x.files));
                             if x.files {
                                 x.dropped = true;
                                 windows::pointer_in(&app, px, py, true);

@@ -573,7 +573,7 @@ pub const NOT_LOOKED: &[&str] = &[
 ];
 
 /// A picture that was drawn on and written again has lost its colour profile; this puts the original's back
-/// (JPEG and PNG), so covering a Display P3 photo does not change its colours. WebP keeps no profile here.
+/// (JPEG, PNG and WebP), so covering a Display P3 photo does not change its colours.
 pub fn with_profile_of(original: &[u8], cleaned: Vec<u8>) -> Vec<u8> {
     if original.starts_with(&[0xFF, 0xD8]) && cleaned.starts_with(&[0xFF, 0xD8]) {
         let (Ok((so, _)), Ok((sc, _))) = (jpeg_segments(original), jpeg_segments(&cleaned)) else { return cleaned };
@@ -601,7 +601,60 @@ pub fn with_profile_of(original: &[u8], cleaned: Vec<u8>) -> Vec<u8> {
         out.extend_from_slice(&cleaned[33..]);
         return out;
     }
+    if original.len() > 12 && &original[8..12] == b"WEBP" && cleaned.len() > 12 && &cleaned[8..12] == b"WEBP" {
+        return webp_with_profile(original, cleaned);
+    }
     cleaned
+}
+
+/// The WebP `cleaned` with the colour profile of `original` (ICCP chunk, VP8X flag); unchanged when it cannot be done safely.
+fn webp_with_profile(original: &[u8], cleaned: Vec<u8>) -> Vec<u8> {
+    let (Ok(co), Ok(cc)) = (webp_chunks(original), webp_chunks(&cleaned)) else { return cleaned };
+    if cc.iter().any(|c| c.0 == b"ICCP") {
+        return cleaned;
+    }
+    let Some(icc) = co.iter().find(|c| c.0 == b"ICCP") else { return cleaned };
+    let icc_bytes = &original[icc.1..icc.2];
+    let mut body = b"WEBP".to_vec();
+    if cc.iter().any(|c| c.0 == b"VP8X") {
+        for c in &cc {
+            let mut b = cleaned[c.1..c.2].to_vec();
+            if c.0 == b"VP8X" && b.len() >= 9 {
+                b[8] |= 0x20;
+                body.extend(b);
+                body.extend_from_slice(icc_bytes);
+            } else {
+                body.extend(b);
+            }
+        }
+    } else {
+        let Some(img) = cc.iter().find(|c| c.0 == b"VP8L" || c.0 == b"VP8 ") else { return cleaned };
+        let p = &cleaned[img.1 + 8..img.2];
+        let (w, h, alpha) = if img.0 == b"VP8L" && p.len() >= 5 && p[0] == 0x2f {
+            let b = u32::from_le_bytes([p[1], p[2], p[3], p[4]]);
+            ((b & 0x3fff) + 1, ((b >> 14) & 0x3fff) + 1, (b >> 28) & 1 == 1)
+        } else if img.0 == b"VP8 " && p.len() >= 10 && p[3..6] == [0x9d, 0x01, 0x2a] {
+            (u32::from(u16::from_le_bytes([p[6], p[7]]) & 0x3fff), u32::from(u16::from_le_bytes([p[8], p[9]]) & 0x3fff), false)
+        } else {
+            return cleaned;
+        };
+        if w == 0 || h == 0 {
+            return cleaned;
+        }
+        body.extend_from_slice(b"VP8X");
+        body.extend_from_slice(&10u32.to_le_bytes());
+        body.extend_from_slice(&[0x20 | if alpha { 0x10 } else { 0 }, 0, 0, 0]);
+        body.extend_from_slice(&(w - 1).to_le_bytes()[..3]);
+        body.extend_from_slice(&(h - 1).to_le_bytes()[..3]);
+        body.extend_from_slice(icc_bytes);
+        for c in &cc {
+            body.extend_from_slice(&cleaned[c.1..c.2]);
+        }
+    }
+    let mut out = b"RIFF".to_vec();
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&body);
+    out
 }
 
 /// Animated WebP or PNG: only the first frame would be drawn on and kept.

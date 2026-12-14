@@ -37,7 +37,7 @@ fn judge(format: &str, src: &[u8], out: &[u8], after: &Report, places: &[Place])
         t.planted += 1;
         if !indep::contains(out, &pl.token) {
             t.removed += 1;
-        } else if !pl.stays.is_empty() && after.findings.iter().any(|x| x.label.contains(pl.stays) && !x.removable) {
+        } else if !pl.stays.is_empty() && after.findings.iter().any(|x| x.label.contains(pl.stays) && (!x.removable || x.kind == "notes")) {
             t.reported += 1;
         } else {
             t.missed.push(format!("{} (needs a staying finding with '{}')", pl.name, pl.stays));
@@ -603,6 +603,10 @@ fn pdf_places() -> Vec<Place> {
         p("attachment", ""),
         p("javascript", ""),
         p("openaction", ""),
+        p("js-field", "Scripts and program"),
+        p("js-link", "Scripts and program"),
+        p("launch-link", "Scripts and program"),
+        p("js-annot-aa", "Scripts and program"),
         p("image-exif", "Photo inside"),
         p("outline-title", "Bookmarks"),
         p("link-file", "Link to a file"),
@@ -660,7 +664,10 @@ fn pdf_planted(pl: &[Place]) -> Vec<u8> {
     let aspec = doc.add_object(dictionary! { "Type" => "Filespec", "F" => st("a.txt".into()), "EF" => dictionary! { "F" => afile } });
     let fatt = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "FileAttachment", "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()], "FS" => aspec });
     let link = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Link", "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()], "A" => dictionary! { "S" => "URI", "URI" => st(format!("file:///C:/Users/{}/Desktop/a.pdf", t("link-file"))) } });
-    let field = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx", "T" => st("f1".into()), "V" => st(t("form-value")), "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()] });
+    let field = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx", "T" => st("f1".into()), "V" => st(t("form-value")), "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()], "AA" => dictionary! { "K" => dictionary! { "S" => "JavaScript", "JS" => st(t("js-field")) } } });
+    let jslink = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Link", "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()], "A" => dictionary! { "S" => "JavaScript", "JS" => st(t("js-link")) } });
+    let launch = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Link", "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()], "A" => dictionary! { "S" => "Launch", "F" => st(format!("C:\\Users\\{}\\run.exe", t("launch-link"))) } });
+    let aa_annot = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Square", "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()], "AA" => dictionary! { "E" => dictionary! { "S" => "JavaScript", "JS" => st(t("js-annot-aa")) } } });
     let sig = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Widget", "FT" => "Sig", "T" => st("s1".into()), "Rect" => vec![0.into(), 0.into(), 0.into(), 0.into()], "V" => dictionary! { "Type" => "Sig", "Filter" => "Adobe.PPKLite", "Name" => st(t("signature-name")) } });
     let page = doc.add_object(dictionary! {
         "Type" => "Page", "Parent" => pages, "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
@@ -668,7 +675,7 @@ fn pdf_planted(pl: &[Place]) -> Vec<u8> {
         "PieceInfo" => dictionary! { "App" => dictionary! { "Data" => st(t("pieceinfo-page")) } },
         "AA" => dictionary! { "O" => dictionary! { "S" => "JavaScript", "JS" => st(t("aa-page")) } },
         "Resources" => dictionary! { "Font" => dictionary! { "F1" => font }, "XObject" => dictionary! { "Im1" => image, "Fm1" => form }, "Properties" => dictionary! { "oc1" => ocg } },
-        "Annots" => vec![note.into(), fatt.into(), link.into(), field.into(), sig.into()],
+        "Annots" => vec![note.into(), fatt.into(), link.into(), field.into(), sig.into(), jslink.into(), launch.into(), aa_annot.into()],
     });
     doc.objects.insert(pages, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }));
     let efile = doc.add_object(Stream::new(dictionary! { "Type" => "EmbeddedFile" }, t("attachment").into_bytes()));
@@ -703,6 +710,28 @@ fn pdf_planted(pl: &[Place]) -> Vec<u8> {
 fn proof_pdf() {
     let pl = pdf_places();
     run("pdf", "Report.pdf", &pdf_planted(&pl), &pl, &Options::default());
+}
+
+#[test]
+fn proof_office_notes_go_when_asked() {
+    let (xp, pp) = (xlsx_places(), pptx_places());
+    for (fmt, file, bytes, pl, token) in [("xlsx", "Book.xlsx", xlsx_planted(&xp), &xp, "cell-note"), ("pptx", "Deck.pptx", pptx_planted(&pp), &pp, "speaker-notes")] {
+        let t = pl.iter().find(|x| x.name == token).unwrap().token.clone();
+        let d = TestDir::new(&format!("proof-notes-{fmt}"));
+        let src = d.join(file);
+        std::fs::write(&src, &bytes).unwrap();
+        let kept = std::fs::read(&clean(&src, &Options::default()).unwrap().output).unwrap();
+        assert!(indep::contains(&kept, &t), "{fmt}: notes stay by default");
+        let gone = clean(&src, &Options { remove_notes: true, ..Default::default() }).unwrap();
+        assert!(!indep::contains(&std::fs::read(&gone.output).unwrap(), &t), "{fmt}: notes go when asked");
+        assert!(gone.removed.iter().any(|x| x.kind == "notes"), "{fmt}: the removal is listed");
+    }
+}
+
+#[test]
+fn proof_pdf_keeping_markup() {
+    let pl = pdf_places();
+    run("pdf", "Report.pdf", &pdf_planted(&pl), &pl, &Options { keep_markup: true, ..Default::default() });
 }
 
 // ---- sound and video -------------------------------------------------------------------------------
@@ -918,6 +947,30 @@ fn covering_a_picture_keeps_its_colour_profile_and_refuses_animated_ones() {
     let out = std::fs::read(&done.output).unwrap();
     assert!(indep::contains(&out, "Display P3 test profile"), "the profile is still there, so the colours are the same");
     let _ = pl;
+    // a WebP with a profile: covering writes it as a plain lossless WebP, so the extended header is built around it again
+    let enc = webp::Encoder::from_rgb(pixels().as_raw(), 64, 48).encode_lossless().to_vec();
+    let with_icc = || {
+        let mut body = b"WEBP".to_vec();
+        let ic = icc("Display P3 webp profile");
+        body.extend_from_slice(b"VP8X\x0a\0\0\0\x20\0\0\0\x3f\0\0\x2f\0\0");
+        body.extend_from_slice(b"ICCP");
+        body.extend_from_slice(&(ic.len() as u32).to_le_bytes());
+        body.extend_from_slice(&ic);
+        if ic.len() & 1 == 1 {
+            body.push(0);
+        }
+        body.extend_from_slice(&enc[12..]);
+        let mut file = b"RIFF".to_vec();
+        file.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        file.extend_from_slice(&body);
+        file
+    };
+    let src = d.join("P3.webp");
+    std::fs::write(&src, with_icc()).unwrap();
+    let out = std::fs::read(&clean(&src, &o).unwrap().output).unwrap();
+    assert!(indep::contains(&out, "Display P3 webp profile"), "a covered WebP keeps its colour profile");
+    let dec = webp::Decoder::new(&out).decode().expect("the covered WebP opens again");
+    assert_eq!((dec.width(), dec.height()), (64, 48));
     // animated WebP
     let enc = webp::Encoder::from_rgb(pixels().as_raw(), 64, 48).encode_lossless().to_vec();
     let mut body = b"WEBP".to_vec();

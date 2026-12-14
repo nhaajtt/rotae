@@ -126,6 +126,7 @@ async function drop() {
   const { hot } = wheel;
   const t = target();
   const files = paths;
+  invoke('ui_log', { msg: `drop: wedge ${JSON.stringify(hot)}, action ${t ? t.label : 'none'}` });
   // an action picked from around More counts for that action, so it can earn a wedge
   if (t && hot?.ring > 0) noteUse(menu.kind, t.from || menu.items[hot.i].id);
   // close first: opening a window can take a moment, and a new Shift-drag in that time

@@ -92,6 +92,83 @@ fn collect_dicts<'a>(o: &'a Object, out: &mut Vec<&'a Dictionary>) {
     }
 }
 
+/// An action that runs a script or starts a program (the action itself or one chained after it).
+fn action_runs_code(doc: &Document, o: &Object, depth: usize) -> bool {
+    if depth > 8 {
+        return true;
+    }
+    let Some(a) = dict(doc, o) else { return false };
+    if a.has(b"JS") || matches!(a.get(b"S").ok().map(text).as_deref(), Some("JavaScript" | "Launch")) {
+        return true;
+    }
+    match a.get(b"Next") {
+        Ok(Object::Array(v)) => v.iter().any(|n| action_runs_code(doc, n, depth + 1)),
+        Ok(n) => action_runs_code(doc, n, depth + 1),
+        Err(_) => false,
+    }
+}
+
+/// How many scripts and program launches hang on fields, links, annotations and pages (not the catalog: those are listed on their own).
+fn count_code_actions(doc: &Document) -> usize {
+    fn walk(doc: &Document, o: &Object, n: &mut usize) {
+        match o {
+            Object::Dictionary(d) => one(doc, d, n),
+            Object::Stream(s) => one(doc, &s.dict, n),
+            Object::Array(a) => a.iter().for_each(|v| walk(doc, v, n)),
+            _ => {}
+        }
+    }
+    fn one(doc: &Document, d: &Dictionary, n: &mut usize) {
+        if d.get(b"Type").ok().map(text).as_deref() == Some("Catalog") {
+            return;
+        }
+        if d.get(b"A").is_ok_and(|a| action_runs_code(doc, a, 0)) {
+            *n += 1;
+        }
+        if let Some(aa) = d.get(b"AA").ok().and_then(|a| dict(doc, a)) {
+            *n += aa.iter().filter(|(_, a)| action_runs_code(doc, a, 0)).count();
+        }
+        d.iter().filter(|(k, _)| k.as_slice() != b"Parent" && k.as_slice() != b"P").for_each(|(_, v)| walk(doc, v, n));
+    }
+    let mut n = 0;
+    for o in doc.objects.values() {
+        walk(doc, o, &mut n);
+    }
+    n
+}
+
+/// Takes the scripts and program launches off fields, links, annotations and pages.
+fn strip_code_actions(doc: &mut Document) {
+    fn strip(doc: &Document, o: &mut Object) {
+        match o {
+            Object::Dictionary(d) => one(doc, d),
+            Object::Stream(s) => one(doc, &mut s.dict),
+            Object::Array(a) => a.iter_mut().for_each(|v| strip(doc, v)),
+            _ => {}
+        }
+    }
+    fn one(doc: &Document, d: &mut Dictionary) {
+        if d.get(b"Type").ok().map(text).as_deref() != Some("Catalog") {
+            d.remove(b"AA");
+            if d.get(b"A").is_ok_and(|a| action_runs_code(doc, a, 0)) {
+                d.remove(b"A");
+            }
+        }
+        for (k, v) in d.iter_mut() {
+            if k.as_slice() != b"Parent" && k.as_slice() != b"P" {
+                strip(doc, v);
+            }
+        }
+    }
+    let ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
+    for id in ids {
+        if let Some(mut o) = doc.objects.remove(&id) {
+            strip(doc, &mut o);
+            doc.objects.insert(id, o);
+        }
+    }
+}
+
 fn is_dct(s: &lopdf::Stream) -> bool {
     s.dict.get(b"Subtype").ok().map(text).as_deref() == Some("Image")
         && match s.dict.get(b"Filter") {
@@ -239,6 +316,10 @@ pub fn read(d: &[u8]) -> Result<Report> {
     let scripts = all_dicts(&doc).filter(|(_, x)| x.get(b"S").ok().map(text).as_deref() == Some("JavaScript")).count();
     let removable_scripts = usize::from(cat.get(b"OpenAction").is_ok()) + usize::from(cat.get(b"Names").ok().and_then(|n| dict(&doc, n)).is_some_and(|n| n.has(b"JavaScript")));
     let _ = (scripts, removable_scripts);
+    let code = count_code_actions(&doc);
+    if code > 0 {
+        out.push(f("hidden", "Scripts and program launches", format!("{code} on form fields, links, annotations or pages (JavaScript, or a program that starts)"), true));
+    }
     let (covered, invisible) = hidden_text_pages(&doc);
     if covered > 0 {
         out.push(f("hidden", "Text under drawn shapes", format!("{covered} page(s) draw a filled shape after text; the text under it can still be read (kept)"), false));
@@ -281,7 +362,19 @@ pub fn read(d: &[u8]) -> Result<Report> {
             out.push(f("other", "Layer names", names.join(", "), false));
         }
         if off > 0 {
-            out.push(f("hidden", "Hidden layers", format!("{off} layer(s) switched off; their content is still in the file"), false));
+            let off_names: Vec<String> = oc
+                .get(b"D")
+                .ok()
+                .and_then(|d| dict(&doc, d))
+                .and_then(|d| d.get(b"OFF").ok())
+                .and_then(|o| doc.dereference(o).ok())
+                .and_then(|(_, o)| o.as_array().ok().cloned())
+                .unwrap_or_default()
+                .iter()
+                .map(|g| dict(&doc, g).and_then(|g| g.get(b"Name").ok().map(text)).filter(|n| !n.is_empty()).unwrap_or_else(|| "unnamed".into()))
+                .collect();
+            let words = if off == 1 { "1 layer that is not shown is".to_string() } else { format!("{off} layers that are not shown are") };
+            out.push(f("hidden", "Hidden layers", format!("{words} still in it: {} (kept)", off_names.join(", ")), false));
         }
     }
     let (mut comments, mut thumbs, mut files, mut drawn) = (Vec::new(), 0, 0, 0);
@@ -289,9 +382,6 @@ pub fn read(d: &[u8]) -> Result<Report> {
         let Ok(page) = doc.get_object(pid).and_then(|p| p.as_dict()) else { continue };
         if page.has(b"Thumb") {
             thumbs += 1;
-        }
-        if page.has(b"AA") {
-            out.push(f("hidden", "Actions on a page", "a script or action runs when a page is shown (removed)", true));
         }
         if let Some(annots) = page.get(b"Annots").ok().and_then(|a| doc.dereference(a).ok()).and_then(|(_, a)| a.as_array().ok()) {
             for a in annots {
@@ -453,6 +543,7 @@ pub fn clean(d: &[u8], o: &Options) -> Result<Vec<u8>> {
             }
         }
     }
+    strip_code_actions(&mut doc);
     let pages: Vec<ObjectId> = doc.get_pages().values().copied().collect();
     for pid in pages {
         strip_page(&mut doc, pid, o.keep_markup);
@@ -493,7 +584,7 @@ pub fn clean(d: &[u8], o: &Options) -> Result<Vec<u8>> {
 pub const LOOKED: &[&str] = &[
     "information fields, including your own fields",
     "extended information (XMP) and editing-program data on every object",
-    "attachments and scripts",
+    "attachments, scripts and program launches (also on form fields, links and pages)",
     "comments, drawings, stamps and typed notes",
     "page previews and earlier saves kept inside the file",
     "photos inside (JPEG): position, camera, owner",
@@ -505,5 +596,5 @@ pub const NOT_LOOKED: &[&str] = &[
     "text hidden in ways other than under a filled shape or drawn invisible",
     "the content of hidden layers (shown, kept)",
     "pictures of other kinds (JPEG 2000, TIFF) and text inside pictures",
-    "scripts inside form fields and links",
+    "actions that send form data or open other documents (kept)",
 ];
