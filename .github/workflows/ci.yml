@@ -155,6 +155,16 @@ jobs:
           [ -f "$A/Resources/Assets.car" ] || { echo "no layered icon (Assets.car)"; exit 1; }
           [ -f "$A/Resources/Metadata.appintents/extract.actionsdata" ] || { echo "no Shortcuts metadata"; exit 1; }
 
+  # licences, banned or duplicated sources and RustSec advisories, from src-tauri/deny.toml
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: EmbarkStudios/cargo-deny-action@2739ab21c6af9681b483ae4fe5f3d56604407b2b # v2
+        with:
+          manifest-path: src-tauri/Cargo.toml
+          command: check licenses bans sources advisories
+
   # RustSec advisories for every crate in Cargo.lock
   audit:
     runs-on: ubuntu-latest

@@ -87,7 +87,13 @@ fn pdfs() {
     let p = vec![one.clone()];
     assert_eq!(check(&p, conv("jpg")).len(), 2);
     check(&p, conv("png"));
-    check(&p, Action::Compress { level: Level::Medium });
+    // compressing is structural: either a smaller file comes out, or it says there is nothing to gain
+    if super::addons::tool_path("qpdf").is_some() {
+        match run(&p, &Action::Compress { level: Level::Medium }, &|_| {}) {
+            Ok(c) => assert!(std::fs::metadata(&c[0]).unwrap().len() < std::fs::metadata(&p[0]).unwrap().len()),
+            Err(e) => assert!(e.to_string().contains("already as small"), "{e}"),
+        }
+    }
     assert_eq!(check(&p, Action::Split).len(), 2);
     check(&p, Action::Redact { boxes: vec![[0.1, 0.1, 0.2, 0.2]] });
     check(&[one.clone(), one, png], Action::Merge);
@@ -748,4 +754,82 @@ fn yaml_values_stay_as_written() {
     assert_eq!(v, want);
     assert_eq!(super::text::yaml_to_value("a: 1\na: 2\n").unwrap(), serde_json::json!({ "a": 2 }));
     assert!(super::text::yaml_to_value("a: [1, 2\nb: 3\n").is_err());
+}
+
+/// A page with real text and a picture far sharper than it is shown: Compress must keep the text
+/// as text, shrink the file, and never produce a larger one.
+#[test]
+fn pdf_compress_keeps_text_and_shrinks_pictures() {
+    use pdfium_render::prelude::*;
+    let d = workdir("pdf-compress");
+    if super::addons::tool_path("qpdf").is_none() {
+        eprintln!("qpdf is not installed here: PDF compress test skipped");
+        return;
+    }
+    let src = d.join("Report.pdf");
+    {
+        let pdfium = super::pdf::pdfium().unwrap();
+        let mut doc = pdfium.create_new_pdf().unwrap();
+        let font = doc.fonts_mut().helvetica();
+        let mut page = doc.pages_mut().create_page_at_end(PdfPagePaperSize::a4()).unwrap();
+        page.objects_mut().create_text_object(PdfPoints::new(50.0), PdfPoints::new(780.0), "Quarterly report 2026", font, PdfPoints::new(18.0)).unwrap();
+        // noisy 2400x2400 picture shown 120 pt wide (about 1440 dpi)
+        let mut x = 0x2545_F491_4F6C_DD1Du64;
+        let img = image::RgbImage::from_fn(2400, 2400, |_, _| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            image::Rgb([(x >> 8) as u8, (x >> 24) as u8, (x >> 40) as u8])
+        });
+        page.objects_mut()
+            .create_image_object(PdfPoints::new(50.0), PdfPoints::new(600.0), &image::DynamicImage::ImageRgb8(img), Some(PdfPoints::new(120.0)), Some(PdfPoints::new(120.0)))
+            .unwrap();
+        doc.save_to_file(&src).unwrap();
+    }
+    let before = std::fs::metadata(&src).unwrap().len();
+    let out = check(std::slice::from_ref(&src), Action::Compress { level: Level::Medium });
+    let after = std::fs::metadata(&out[0]).unwrap().len();
+    assert!(after < before, "compressed {after} must be smaller than {before}");
+    let pdfium = super::pdf::pdfium().unwrap();
+    let doc = pdfium.load_pdf_from_file(&out[0], None).unwrap();
+    let text = doc.pages().get(0).unwrap().text().unwrap().all();
+    assert!(text.contains("Quarterly report 2026"), "the text must still be text, got {text:?}");
+    eprintln!("pdf compress: {before} -> {after} bytes");
+}
+
+/// Outputs are opened again and compared with what went in: the same picture size, the same data,
+/// the same words. Run on made-up samples, one per kind.
+#[test]
+fn outputs_mean_the_same_as_the_input() {
+    let d = workdir("meaning");
+    // image: 200x100 with a red left half and a blue right half
+    let png = d.join("Flag.png");
+    image::RgbImage::from_fn(200, 100, |x, _| if x < 100 { image::Rgb([220, 20, 20]) } else { image::Rgb([20, 20, 220]) }).save(&png).unwrap();
+    let p = vec![png.clone()];
+    let jpg = check(&p, conv("jpg"));
+    let im = image::open(&jpg[0]).unwrap().to_rgb8();
+    assert_eq!(im.dimensions(), (200, 100), "convert keeps the size");
+    assert!(im.get_pixel(20, 50)[0] > 180 && im.get_pixel(180, 50)[2] > 180, "convert keeps the colours");
+    let half = check(&p, Action::Resize { value: 50 });
+    assert_eq!(image::open(&half[0]).unwrap().to_rgb8().dimensions(), (100, 50), "50% is half the size");
+    let turned = check(&p, Action::Rotate { deg: 90 });
+    let t = image::open(&turned[0]).unwrap().to_rgb8();
+    assert_eq!(t.dimensions(), (100, 200), "a quarter turn swaps the sides");
+    assert!(t.get_pixel(50, 20)[2] > 180 || t.get_pixel(50, 20)[0] > 180, "pixels are not blank");
+
+    // data: JSON to YAML and back is the same document
+    let json = d.join("Data.json");
+    let doc = serde_json::json!({"name": "Rotae", "list": [1, 2, 3], "nested": {"ok": true, "n": null}});
+    std::fs::write(&json, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    let yaml = check(std::slice::from_ref(&json), conv("yaml"));
+    let back = check(&yaml, conv("json"));
+    let again: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&back[0]).unwrap()).unwrap();
+    assert_eq!(again, doc, "JSON to YAML to JSON is the same document");
+
+    // text: Markdown to HTML keeps the words
+    let md = d.join("Note.md");
+    std::fs::write(&md, "# Quarterly plan\n\nShip the **wheel** first.\n").unwrap();
+    let html = check(std::slice::from_ref(&md), conv("html"));
+    let h = std::fs::read_to_string(&html[0]).unwrap();
+    assert!(h.contains("Quarterly plan") && h.contains("wheel"), "the words survive: {h}");
 }

@@ -4,6 +4,15 @@ const files3 = ['C:\\samples\\photo.png', 'C:\\samples\\clip.mp4', 'C:\\samples\
 const png = 'C:\\samples\\photo.png';
 const pdf = 'C:\\samples\\report.pdf';
 
+import { readFileSync } from 'node:fs';
+const AXE = readFileSync(new URL('../../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
+
+/** Runs axe-core in the page and returns what a screen reader or keyboard user would trip on. */
+const axeIssues = async (p) => {
+  await p.eval(AXE);
+  return p.eval(`axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => v.id + ': ' + v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')))`);
+};
+
 const show = (p, paths, more = {}) => p.emit('overlay:show', { paths, ...more });
 
 export const flows = [
@@ -330,4 +339,33 @@ export const flows = [
       assert.equal((await p.calls('run_action'))[0][1].action.op, 'pages');
     },
   },
+  // --- axe-core on every window -----------------------------------------------------------
+  {
+    name: 'axe: the wheel has no serious accessibility problems',
+    path: '/overlay.html',
+    size: [560, 560],
+    async run(p, assert) {
+      await show(p, files3);
+      await p.waitFor(`document.querySelector('#wheel.open')`);
+      await p.sleep(300);
+      assert.deepEqual(await axeIssues(p), []);
+      assert.ok(await p.eval(`typeof axe === 'object' && axe.version`), 'axe ran');
+    },
+  },
+  ...[
+    ['the main window', '/hub.html'],
+    ['the shelf', '/shelf.html'],
+    ['the progress card', '/toast.html'],
+    ['quick look', `/peek.html?path=${encodeURIComponent('C:\\samples\\data.json')}`],
+    ['the picture editor', `/editor.html?path=${encodeURIComponent(png)}&tool=crop`],
+    ['the PDF page editor', `/editor.html?path=${encodeURIComponent(pdf)}&tool=pages`],
+  ].map(([what, path]) => ({
+    name: `axe: ${what} has no serious accessibility problems`,
+    path,
+    size: [900, 680],
+    async run(p, assert) {
+      await p.sleep(600);
+      assert.deepEqual(await axeIssues(p), []);
+    },
+  })),
 ];

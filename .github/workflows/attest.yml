@@ -1,0 +1,61 @@
+# Adds a software bill of materials and a build provenance statement to a release.
+# Releases are built locally; this proves the files on the release page are the ones that
+# were published (the statement names the exact bytes) and lists every package inside.
+name: Attest release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to attest (e.g. v1.5.0)
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+
+      - name: Download the release files and check them against their published SHA-256
+        run: |
+          mkdir release
+          cd release
+          gh release download "$TAG" --pattern '*.exe' --pattern '*.msi' --pattern '*.zip' --pattern '*.dmg' --pattern '*.deb' --pattern '*.AppImage' --pattern '*.sha256'
+          for s in *.sha256; do sha256sum -c "$s"; done
+          rm -f *.sha256
+          ls -l
+
+      - name: Software bill of materials
+        run: |
+          cargo install cargo-cyclonedx --locked --version 0.5.7
+          cargo cyclonedx --manifest-path src-tauri/Cargo.toml --format json --spec-version 1.5
+          mkdir sbom
+          cp src-tauri/rotae.cdx.json sbom/rotae.cdx.json
+
+      - uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
+        with:
+          subject-path: release/*
+
+      - uses: actions/attest-sbom@10926c72720ffc3f7b666661c8e55b1344e2a365 # v2
+        with:
+          subject-path: release/*
+          sbom-path: sbom/rotae.cdx.json
+
+      - name: Put the bill of materials on the release
+        run: gh release upload "$TAG" sbom/*.json --clobber
