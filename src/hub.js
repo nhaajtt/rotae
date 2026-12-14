@@ -348,7 +348,7 @@ addView({
             choice([['right', 'Right'], ['left', 'Left'], ['top', 'Top'], ['off', 'Off']], s.zone_edge || 'right', (v) => save({ zone_edge: v }), 'Drop strip'),
           ),
         // Quick look listens for Ctrl+Space in Explorer, which only exists on Windows
-        !LINUX && toggle('Quick look', 'Ctrl+Space in File Explorer previews the selected file.', s.peek, (v) => settings.set({ peek: v })),
+        !LINUX && toggle('Quick look', 'In File Explorer, Ctrl+Space previews the selected file and Ctrl+Shift+Space lists what Rotae can do with it, with no dragging.', s.peek, (v) => settings.set({ peek: v })),
         toggle(LINUX ? 'Start at login' : 'Start with Windows', null, auto, (v) => invoke('set_autostart', { on: v })),
       ),
       part(

@@ -342,13 +342,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -384,7 +391,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -799,13 +806,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -841,7 +855,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -1256,13 +1270,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -1298,7 +1319,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -1713,13 +1734,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -1755,7 +1783,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -2204,13 +2232,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -2246,7 +2281,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -2368,9 +2403,11 @@
     "def": 0
    },
    {
+    "id": "make-smaller",
+    "label": "Make smaller",
     "glyph": "⇲",
-    "label": "Compress",
     "def": 1,
+    "keywords": "compress resize shrink reduce fit size limit discord zalo email mb 1080p 720p 480p",
     "sub": [
      {
       "label": "Light",
@@ -2395,30 +2432,29 @@
        "op": "compress",
        "level": "high"
       }
-     }
-    ]
-   },
-   {
-    "id": "fit-size",
-    "label": "Fit size",
-    "glyph": "⊡",
-    "def": 1,
-    "keywords": "target size limit discord zalo email mb",
-    "sub": [
+     },
+     {
+      "label": "720p",
+      "title": "Resizing to 720p",
+      "action": {
+       "op": "resize",
+       "value": 720
+      }
+     },
+     {
+      "label": "480p",
+      "title": "Resizing to 480p",
+      "action": {
+       "op": "resize",
+       "value": 480
+      }
+     },
      {
       "label": "8 MB",
       "title": "Fitting into 8 MB",
       "action": {
        "op": "target_size",
        "mb": 8
-      }
-     },
-     {
-      "label": "10 MB",
-      "title": "Fitting into 10 MB",
-      "action": {
-       "op": "target_size",
-       "mb": 10
       }
      },
      {
@@ -2438,7 +2474,7 @@
       }
      },
      {
-      "label": "Custom",
+      "label": "Custom MB",
       "title": "Fitting size",
       "action": {
        "op": "target_size"
@@ -2453,43 +2489,6 @@
       ]
      }
     ]
-   },
-   {
-    "label": "Resize",
-    "glyph": "⤡",
-    "def": 1,
-    "sub": [
-     {
-      "label": "1080p",
-      "title": "Resizing to 1080p",
-      "action": {
-       "op": "resize",
-       "value": 1080
-      }
-     },
-     {
-      "label": "720p",
-      "title": "Resizing to 720p",
-      "action": {
-       "op": "resize",
-       "value": 720
-      }
-     },
-     {
-      "label": "480p",
-      "title": "Resizing to 480p",
-      "action": {
-       "op": "resize",
-       "value": 480
-      }
-     }
-    ]
-   },
-   {
-    "label": "To phone",
-    "glyph": "▯",
-    "share": "phone",
-    "keywords": "send share wifi lan qr mobile transfer"
    },
    {
     "label": "Audio",
@@ -2523,6 +2522,12 @@
     ]
    },
    {
+    "label": "To phone",
+    "glyph": "▯",
+    "share": "phone",
+    "keywords": "send share wifi lan qr mobile transfer"
+   },
+   {
     "label": "Mute",
     "glyph": "∅",
     "title": "Removing sound",
@@ -2545,6 +2550,37 @@
    }
   ],
   "extra": [
+   {
+    "label": "Resize",
+    "glyph": "⤡",
+    "def": 0,
+    "sub": [
+     {
+      "label": "1080p",
+      "title": "Resizing to 1080p",
+      "action": {
+       "op": "resize",
+       "value": 1080
+      }
+     },
+     {
+      "label": "720p",
+      "title": "Resizing to 720p",
+      "action": {
+       "op": "resize",
+       "value": 720
+      }
+     },
+     {
+      "label": "480p",
+      "title": "Resizing to 480p",
+      "action": {
+       "op": "resize",
+       "value": 480
+      }
+     }
+    ]
+   },
    {
     "label": "Speed",
     "glyph": "»",
@@ -2742,13 +2778,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -2784,7 +2827,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -2906,9 +2949,11 @@
     "def": 0
    },
    {
+    "id": "make-smaller",
+    "label": "Make smaller",
     "glyph": "⇲",
-    "label": "Compress",
     "def": 1,
+    "keywords": "compress resize shrink reduce fit size limit discord zalo email mb 1080p 720p 480p",
     "sub": [
      {
       "label": "Light",
@@ -2933,30 +2978,29 @@
        "op": "compress",
        "level": "high"
       }
-     }
-    ]
-   },
-   {
-    "id": "fit-size",
-    "label": "Fit size",
-    "glyph": "⊡",
-    "def": 1,
-    "keywords": "target size limit discord zalo email mb",
-    "sub": [
+     },
+     {
+      "label": "720p",
+      "title": "Resizing to 720p",
+      "action": {
+       "op": "resize",
+       "value": 720
+      }
+     },
+     {
+      "label": "480p",
+      "title": "Resizing to 480p",
+      "action": {
+       "op": "resize",
+       "value": 480
+      }
+     },
      {
       "label": "8 MB",
       "title": "Fitting into 8 MB",
       "action": {
        "op": "target_size",
        "mb": 8
-      }
-     },
-     {
-      "label": "10 MB",
-      "title": "Fitting into 10 MB",
-      "action": {
-       "op": "target_size",
-       "mb": 10
       }
      },
      {
@@ -2976,7 +3020,7 @@
       }
      },
      {
-      "label": "Custom",
+      "label": "Custom MB",
       "title": "Fitting size",
       "action": {
        "op": "target_size"
@@ -2991,43 +3035,6 @@
       ]
      }
     ]
-   },
-   {
-    "label": "Resize",
-    "glyph": "⤡",
-    "def": 1,
-    "sub": [
-     {
-      "label": "1080p",
-      "title": "Resizing to 1080p",
-      "action": {
-       "op": "resize",
-       "value": 1080
-      }
-     },
-     {
-      "label": "720p",
-      "title": "Resizing to 720p",
-      "action": {
-       "op": "resize",
-       "value": 720
-      }
-     },
-     {
-      "label": "480p",
-      "title": "Resizing to 480p",
-      "action": {
-       "op": "resize",
-       "value": 480
-      }
-     }
-    ]
-   },
-   {
-    "label": "To phone",
-    "glyph": "▯",
-    "share": "phone",
-    "keywords": "send share wifi lan qr mobile transfer"
    },
    {
     "label": "Audio",
@@ -3061,6 +3068,12 @@
     ]
    },
    {
+    "label": "To phone",
+    "glyph": "▯",
+    "share": "phone",
+    "keywords": "send share wifi lan qr mobile transfer"
+   },
+   {
     "label": "Mute",
     "glyph": "∅",
     "title": "Removing sound",
@@ -3086,6 +3099,37 @@
    }
   ],
   "extra": [
+   {
+    "label": "Resize",
+    "glyph": "⤡",
+    "def": 0,
+    "sub": [
+     {
+      "label": "1080p",
+      "title": "Resizing to 1080p",
+      "action": {
+       "op": "resize",
+       "value": 1080
+      }
+     },
+     {
+      "label": "720p",
+      "title": "Resizing to 720p",
+      "action": {
+       "op": "resize",
+       "value": 720
+      }
+     },
+     {
+      "label": "480p",
+      "title": "Resizing to 480p",
+      "action": {
+       "op": "resize",
+       "value": 480
+      }
+     }
+    ]
+   },
    {
     "label": "Speed",
     "glyph": "»",
@@ -3283,13 +3327,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -3325,7 +3376,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -3648,13 +3699,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -3690,7 +3748,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -4016,13 +4074,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -4058,7 +4123,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -4164,35 +4229,14 @@
     "def": 0
    },
    {
-    "glyph": "⇲",
     "label": "Compress",
-    "def": 1,
-    "sub": [
-     {
-      "label": "Light",
-      "title": "Compressing PDF",
-      "action": {
-       "op": "compress",
-       "level": "low"
-      }
-     },
-     {
-      "label": "Med",
-      "title": "Compressing PDF",
-      "action": {
-       "op": "compress",
-       "level": "medium"
-      }
-     },
-     {
-      "label": "Strong",
-      "title": "Compressing PDF",
-      "action": {
-       "op": "compress",
-       "level": "high"
-      }
-     }
-    ]
+    "glyph": "⇲",
+    "title": "Compressing PDF",
+    "action": {
+     "op": "compress",
+     "level": "medium"
+    },
+    "keywords": "smaller shrink reduce size"
    },
    {
     "label": "Split",
@@ -4340,13 +4384,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -4382,7 +4433,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -4488,35 +4539,14 @@
     "def": 0
    },
    {
-    "glyph": "⇲",
     "label": "Compress",
-    "def": 1,
-    "sub": [
-     {
-      "label": "Light",
-      "title": "Compressing PDF",
-      "action": {
-       "op": "compress",
-       "level": "low"
-      }
-     },
-     {
-      "label": "Med",
-      "title": "Compressing PDF",
-      "action": {
-       "op": "compress",
-       "level": "medium"
-      }
-     },
-     {
-      "label": "Strong",
-      "title": "Compressing PDF",
-      "action": {
-       "op": "compress",
-       "level": "high"
-      }
-     }
-    ]
+    "glyph": "⇲",
+    "title": "Compressing PDF",
+    "action": {
+     "op": "compress",
+     "level": "medium"
+    },
+    "keywords": "smaller shrink reduce size"
    },
    {
     "label": "Split",
@@ -4660,13 +4690,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -4702,7 +4739,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -4798,26 +4835,17 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -4829,6 +4857,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -4837,7 +4881,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -4845,14 +4889,6 @@
       }
      }
     ]
-   },
-   {
-    "label": "Copy",
-    "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
    },
    {
     "label": "Open in",
@@ -4880,13 +4916,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -4922,7 +4965,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -5034,9 +5077,11 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
     "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
       "label": "Text",
@@ -5051,30 +5096,13 @@
       "action": {
        "op": "copy_path"
       }
-     }
-    ]
-   },
-   {
-    "label": "Zip",
-    "glyph": "▤",
-    "title": "Zipping",
-    "action": {
-     "op": "zip"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
-    "sub": [
+     },
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "SHA-256",
+      "title": "Copying SHA256",
       "action": {
        "op": "hashes",
-       "algo": "md5"
+       "algo": "sha256"
       }
      },
      {
@@ -5086,11 +5114,11 @@
       }
      },
      {
-      "label": "SHA-256",
-      "title": "Copying SHA256",
+      "label": "MD5",
+      "title": "Copying MD5",
       "action": {
        "op": "hashes",
-       "algo": "sha256"
+       "algo": "md5"
       }
      },
      {
@@ -5102,7 +5130,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -5110,61 +5138,17 @@
       }
      }
     ]
+   },
+   {
+    "label": "Zip",
+    "glyph": "▤",
+    "title": "Zipping",
+    "action": {
+     "op": "zip"
+    }
    }
   ],
   "extra": [
-   {
-    "id": "translate",
-    "label": "Translate",
-    "glyph": "文",
-    "def": 0,
-    "keywords": "claude ai language vietnamese english",
-    "sub": [
-     {
-      "label": "Tiếng Việt",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "Vietnamese"
-      }
-     },
-     {
-      "label": "English",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "English"
-      }
-     },
-     {
-      "label": "Other…",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate"
-      },
-      "ask": [
-       {
-        "key": "lang",
-        "label": "Into which language?"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "label": "Summarize",
-    "glyph": "≣",
-    "title": "Summarizing",
-    "action": {
-     "op": "ask_claude",
-     "task": "summarize",
-     "lang": "Vietnamese"
-    },
-    "keywords": "claude ai summary tl;dr"
-   },
    {
     "label": "QR code",
     "glyph": "⌗",
@@ -5196,13 +5180,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -5238,7 +5229,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -5389,9 +5380,11 @@
     ]
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
     "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
       "label": "Text",
@@ -5406,30 +5399,13 @@
       "action": {
        "op": "copy_path"
       }
-     }
-    ]
-   },
-   {
-    "label": "Zip",
-    "glyph": "▤",
-    "title": "Zipping",
-    "action": {
-     "op": "zip"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
-    "sub": [
+     },
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "SHA-256",
+      "title": "Copying SHA256",
       "action": {
        "op": "hashes",
-       "algo": "md5"
+       "algo": "sha256"
       }
      },
      {
@@ -5441,11 +5417,11 @@
       }
      },
      {
-      "label": "SHA-256",
-      "title": "Copying SHA256",
+      "label": "MD5",
+      "title": "Copying MD5",
       "action": {
        "op": "hashes",
-       "algo": "sha256"
+       "algo": "md5"
       }
      },
      {
@@ -5457,7 +5433,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -5465,61 +5441,17 @@
       }
      }
     ]
+   },
+   {
+    "label": "Zip",
+    "glyph": "▤",
+    "title": "Zipping",
+    "action": {
+     "op": "zip"
+    }
    }
   ],
   "extra": [
-   {
-    "id": "translate",
-    "label": "Translate",
-    "glyph": "文",
-    "def": 0,
-    "keywords": "claude ai language vietnamese english",
-    "sub": [
-     {
-      "label": "Tiếng Việt",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "Vietnamese"
-      }
-     },
-     {
-      "label": "English",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "English"
-      }
-     },
-     {
-      "label": "Other…",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate"
-      },
-      "ask": [
-       {
-        "key": "lang",
-        "label": "Into which language?"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "label": "Summarize",
-    "glyph": "≣",
-    "title": "Summarizing",
-    "action": {
-     "op": "ask_claude",
-     "task": "summarize",
-     "lang": "Vietnamese"
-    },
-    "keywords": "claude ai summary tl;dr"
-   },
    {
     "label": "QR code",
     "glyph": "⌗",
@@ -5551,13 +5483,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -5593,7 +5532,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -5705,9 +5644,11 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
     "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
       "label": "Text",
@@ -5722,30 +5663,13 @@
       "action": {
        "op": "copy_path"
       }
-     }
-    ]
-   },
-   {
-    "label": "Zip",
-    "glyph": "▤",
-    "title": "Zipping",
-    "action": {
-     "op": "zip"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
-    "sub": [
+     },
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "SHA-256",
+      "title": "Copying SHA256",
       "action": {
        "op": "hashes",
-       "algo": "md5"
+       "algo": "sha256"
       }
      },
      {
@@ -5757,11 +5681,11 @@
       }
      },
      {
-      "label": "SHA-256",
-      "title": "Copying SHA256",
+      "label": "MD5",
+      "title": "Copying MD5",
       "action": {
        "op": "hashes",
-       "algo": "sha256"
+       "algo": "md5"
       }
      },
      {
@@ -5773,7 +5697,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -5781,61 +5705,17 @@
       }
      }
     ]
+   },
+   {
+    "label": "Zip",
+    "glyph": "▤",
+    "title": "Zipping",
+    "action": {
+     "op": "zip"
+    }
    }
   ],
   "extra": [
-   {
-    "id": "translate",
-    "label": "Translate",
-    "glyph": "文",
-    "def": 0,
-    "keywords": "claude ai language vietnamese english",
-    "sub": [
-     {
-      "label": "Tiếng Việt",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "Vietnamese"
-      }
-     },
-     {
-      "label": "English",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "English"
-      }
-     },
-     {
-      "label": "Other…",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate"
-      },
-      "ask": [
-       {
-        "key": "lang",
-        "label": "Into which language?"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "label": "Summarize",
-    "glyph": "≣",
-    "title": "Summarizing",
-    "action": {
-     "op": "ask_claude",
-     "task": "summarize",
-     "lang": "Vietnamese"
-    },
-    "keywords": "claude ai summary tl;dr"
-   },
    {
     "label": "QR code",
     "glyph": "⌗",
@@ -5867,13 +5747,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -5909,7 +5796,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -6013,9 +5900,11 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
     "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
       "label": "Text",
@@ -6030,30 +5919,13 @@
       "action": {
        "op": "copy_path"
       }
-     }
-    ]
-   },
-   {
-    "label": "Zip",
-    "glyph": "▤",
-    "title": "Zipping",
-    "action": {
-     "op": "zip"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
-    "sub": [
+     },
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "SHA-256",
+      "title": "Copying SHA256",
       "action": {
        "op": "hashes",
-       "algo": "md5"
+       "algo": "sha256"
       }
      },
      {
@@ -6065,11 +5937,11 @@
       }
      },
      {
-      "label": "SHA-256",
-      "title": "Copying SHA256",
+      "label": "MD5",
+      "title": "Copying MD5",
       "action": {
        "op": "hashes",
-       "algo": "sha256"
+       "algo": "md5"
       }
      },
      {
@@ -6081,7 +5953,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -6089,61 +5961,17 @@
       }
      }
     ]
+   },
+   {
+    "label": "Zip",
+    "glyph": "▤",
+    "title": "Zipping",
+    "action": {
+     "op": "zip"
+    }
    }
   ],
   "extra": [
-   {
-    "id": "translate",
-    "label": "Translate",
-    "glyph": "文",
-    "def": 0,
-    "keywords": "claude ai language vietnamese english",
-    "sub": [
-     {
-      "label": "Tiếng Việt",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "Vietnamese"
-      }
-     },
-     {
-      "label": "English",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "English"
-      }
-     },
-     {
-      "label": "Other…",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate"
-      },
-      "ask": [
-       {
-        "key": "lang",
-        "label": "Into which language?"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "label": "Summarize",
-    "glyph": "≣",
-    "title": "Summarizing",
-    "action": {
-     "op": "ask_claude",
-     "task": "summarize",
-     "lang": "Vietnamese"
-    },
-    "keywords": "claude ai summary tl;dr"
-   },
    {
     "label": "Word",
     "glyph": "W",
@@ -6185,13 +6013,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -6227,7 +6062,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -6323,9 +6158,11 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
     "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
       "label": "Text",
@@ -6340,30 +6177,13 @@
       "action": {
        "op": "copy_path"
       }
-     }
-    ]
-   },
-   {
-    "label": "Zip",
-    "glyph": "▤",
-    "title": "Zipping",
-    "action": {
-     "op": "zip"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
-    "sub": [
+     },
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "SHA-256",
+      "title": "Copying SHA256",
       "action": {
        "op": "hashes",
-       "algo": "md5"
+       "algo": "sha256"
       }
      },
      {
@@ -6375,11 +6195,11 @@
       }
      },
      {
-      "label": "SHA-256",
-      "title": "Copying SHA256",
+      "label": "MD5",
+      "title": "Copying MD5",
       "action": {
        "op": "hashes",
-       "algo": "sha256"
+       "algo": "md5"
       }
      },
      {
@@ -6391,7 +6211,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -6399,61 +6219,17 @@
       }
      }
     ]
+   },
+   {
+    "label": "Zip",
+    "glyph": "▤",
+    "title": "Zipping",
+    "action": {
+     "op": "zip"
+    }
    }
   ],
   "extra": [
-   {
-    "id": "translate",
-    "label": "Translate",
-    "glyph": "文",
-    "def": 0,
-    "keywords": "claude ai language vietnamese english",
-    "sub": [
-     {
-      "label": "Tiếng Việt",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "Vietnamese"
-      }
-     },
-     {
-      "label": "English",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "English"
-      }
-     },
-     {
-      "label": "Other…",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate"
-      },
-      "ask": [
-       {
-        "key": "lang",
-        "label": "Into which language?"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "label": "Summarize",
-    "glyph": "≣",
-    "title": "Summarizing",
-    "action": {
-     "op": "ask_claude",
-     "task": "summarize",
-     "lang": "Vietnamese"
-    },
-    "keywords": "claude ai summary tl;dr"
-   },
    {
     "label": "Word",
     "glyph": "W",
@@ -6495,13 +6271,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -6537,7 +6320,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -6657,9 +6440,11 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
     "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
       "label": "Text",
@@ -6674,30 +6459,13 @@
       "action": {
        "op": "copy_path"
       }
-     }
-    ]
-   },
-   {
-    "label": "Zip",
-    "glyph": "▤",
-    "title": "Zipping",
-    "action": {
-     "op": "zip"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
-    "sub": [
+     },
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "SHA-256",
+      "title": "Copying SHA256",
       "action": {
        "op": "hashes",
-       "algo": "md5"
+       "algo": "sha256"
       }
      },
      {
@@ -6709,11 +6477,11 @@
       }
      },
      {
-      "label": "SHA-256",
-      "title": "Copying SHA256",
+      "label": "MD5",
+      "title": "Copying MD5",
       "action": {
        "op": "hashes",
-       "algo": "sha256"
+       "algo": "md5"
       }
      },
      {
@@ -6725,7 +6493,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -6733,61 +6501,17 @@
       }
      }
     ]
+   },
+   {
+    "label": "Zip",
+    "glyph": "▤",
+    "title": "Zipping",
+    "action": {
+     "op": "zip"
+    }
    }
   ],
   "extra": [
-   {
-    "id": "translate",
-    "label": "Translate",
-    "glyph": "文",
-    "def": 0,
-    "keywords": "claude ai language vietnamese english",
-    "sub": [
-     {
-      "label": "Tiếng Việt",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "Vietnamese"
-      }
-     },
-     {
-      "label": "English",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "English"
-      }
-     },
-     {
-      "label": "Other…",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate"
-      },
-      "ask": [
-       {
-        "key": "lang",
-        "label": "Into which language?"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "label": "Summarize",
-    "glyph": "≣",
-    "title": "Summarizing",
-    "action": {
-     "op": "ask_claude",
-     "task": "summarize",
-     "lang": "Vietnamese"
-    },
-    "keywords": "claude ai summary tl;dr"
-   },
    {
     "label": "QR code",
     "glyph": "⌗",
@@ -6819,13 +6543,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -6861,7 +6592,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -6989,9 +6720,11 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
     "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
       "label": "Text",
@@ -7006,30 +6739,13 @@
       "action": {
        "op": "copy_path"
       }
-     }
-    ]
-   },
-   {
-    "label": "Zip",
-    "glyph": "▤",
-    "title": "Zipping",
-    "action": {
-     "op": "zip"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
-    "sub": [
+     },
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "SHA-256",
+      "title": "Copying SHA256",
       "action": {
        "op": "hashes",
-       "algo": "md5"
+       "algo": "sha256"
       }
      },
      {
@@ -7041,11 +6757,11 @@
       }
      },
      {
-      "label": "SHA-256",
-      "title": "Copying SHA256",
+      "label": "MD5",
+      "title": "Copying MD5",
       "action": {
        "op": "hashes",
-       "algo": "sha256"
+       "algo": "md5"
       }
      },
      {
@@ -7057,7 +6773,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -7065,61 +6781,17 @@
       }
      }
     ]
+   },
+   {
+    "label": "Zip",
+    "glyph": "▤",
+    "title": "Zipping",
+    "action": {
+     "op": "zip"
+    }
    }
   ],
   "extra": [
-   {
-    "id": "translate",
-    "label": "Translate",
-    "glyph": "文",
-    "def": 0,
-    "keywords": "claude ai language vietnamese english",
-    "sub": [
-     {
-      "label": "Tiếng Việt",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "Vietnamese"
-      }
-     },
-     {
-      "label": "English",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "English"
-      }
-     },
-     {
-      "label": "Other…",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate"
-      },
-      "ask": [
-       {
-        "key": "lang",
-        "label": "Into which language?"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "label": "Summarize",
-    "glyph": "≣",
-    "title": "Summarizing",
-    "action": {
-     "op": "ask_claude",
-     "task": "summarize",
-     "lang": "Vietnamese"
-    },
-    "keywords": "claude ai summary tl;dr"
-   },
    {
     "label": "QR code",
     "glyph": "⌗",
@@ -7151,13 +6823,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -7193,7 +6872,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -7297,9 +6976,11 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
     "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
       "label": "Text",
@@ -7314,30 +6995,13 @@
       "action": {
        "op": "copy_path"
       }
-     }
-    ]
-   },
-   {
-    "label": "Zip",
-    "glyph": "▤",
-    "title": "Zipping",
-    "action": {
-     "op": "zip"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
-    "sub": [
+     },
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "SHA-256",
+      "title": "Copying SHA256",
       "action": {
        "op": "hashes",
-       "algo": "md5"
+       "algo": "sha256"
       }
      },
      {
@@ -7349,11 +7013,11 @@
       }
      },
      {
-      "label": "SHA-256",
-      "title": "Copying SHA256",
+      "label": "MD5",
+      "title": "Copying MD5",
       "action": {
        "op": "hashes",
-       "algo": "sha256"
+       "algo": "md5"
       }
      },
      {
@@ -7365,7 +7029,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -7373,61 +7037,17 @@
       }
      }
     ]
+   },
+   {
+    "label": "Zip",
+    "glyph": "▤",
+    "title": "Zipping",
+    "action": {
+     "op": "zip"
+    }
    }
   ],
   "extra": [
-   {
-    "id": "translate",
-    "label": "Translate",
-    "glyph": "文",
-    "def": 0,
-    "keywords": "claude ai language vietnamese english",
-    "sub": [
-     {
-      "label": "Tiếng Việt",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "Vietnamese"
-      }
-     },
-     {
-      "label": "English",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "English"
-      }
-     },
-     {
-      "label": "Other…",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate"
-      },
-      "ask": [
-       {
-        "key": "lang",
-        "label": "Into which language?"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "label": "Summarize",
-    "glyph": "≣",
-    "title": "Summarizing",
-    "action": {
-     "op": "ask_claude",
-     "task": "summarize",
-     "lang": "Vietnamese"
-    },
-    "keywords": "claude ai summary tl;dr"
-   },
    {
     "label": "QR code",
     "glyph": "⌗",
@@ -7459,13 +7079,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -7501,7 +7128,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -7614,9 +7241,11 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
     "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
       "label": "Text",
@@ -7631,30 +7260,13 @@
       "action": {
        "op": "copy_path"
       }
-     }
-    ]
-   },
-   {
-    "label": "Zip",
-    "glyph": "▤",
-    "title": "Zipping",
-    "action": {
-     "op": "zip"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
-    "sub": [
+     },
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "SHA-256",
+      "title": "Copying SHA256",
       "action": {
        "op": "hashes",
-       "algo": "md5"
+       "algo": "sha256"
       }
      },
      {
@@ -7666,11 +7278,11 @@
       }
      },
      {
-      "label": "SHA-256",
-      "title": "Copying SHA256",
+      "label": "MD5",
+      "title": "Copying MD5",
       "action": {
        "op": "hashes",
-       "algo": "sha256"
+       "algo": "md5"
       }
      },
      {
@@ -7682,7 +7294,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -7690,61 +7302,17 @@
       }
      }
     ]
+   },
+   {
+    "label": "Zip",
+    "glyph": "▤",
+    "title": "Zipping",
+    "action": {
+     "op": "zip"
+    }
    }
   ],
   "extra": [
-   {
-    "id": "translate",
-    "label": "Translate",
-    "glyph": "文",
-    "def": 0,
-    "keywords": "claude ai language vietnamese english",
-    "sub": [
-     {
-      "label": "Tiếng Việt",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "Vietnamese"
-      }
-     },
-     {
-      "label": "English",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate",
-       "lang": "English"
-      }
-     },
-     {
-      "label": "Other…",
-      "title": "Translating",
-      "action": {
-       "op": "ask_claude",
-       "task": "translate"
-      },
-      "ask": [
-       {
-        "key": "lang",
-        "label": "Into which language?"
-       }
-      ]
-     }
-    ]
-   },
-   {
-    "label": "Summarize",
-    "glyph": "≣",
-    "title": "Summarizing",
-    "action": {
-     "op": "ask_claude",
-     "task": "summarize",
-     "lang": "Vietnamese"
-    },
-    "keywords": "claude ai summary tl;dr"
-   },
    {
     "label": "QR code",
     "glyph": "⌗",
@@ -7776,13 +7344,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -7818,7 +7393,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -7940,13 +7515,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -7982,7 +7564,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -8086,13 +7668,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -8128,7 +7717,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -8232,13 +7821,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -8274,7 +7870,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -8367,34 +7963,17 @@
     }
    },
    {
-    "label": "Strings",
-    "glyph": "≡",
-    "title": "Extracting strings",
-    "action": {
-     "op": "strings"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -8406,6 +7985,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -8414,7 +8009,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -8434,13 +8029,12 @@
   ],
   "extra": [
    {
-    "label": "Signature",
-    "glyph": "✓",
-    "title": "Verifying signature",
+    "label": "Strings",
+    "glyph": "≡",
+    "title": "Extracting strings",
     "action": {
-     "op": "verify_signature"
-    },
-    "keywords": "authenticode signed certificate"
+     "op": "strings"
+    }
    },
    {
     "label": "Capabilities",
@@ -8495,13 +8089,27 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     },
+     {
+      "label": "Signature",
+      "title": "Verifying signature",
+      "action": {
+       "op": "verify_signature"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -8537,7 +8145,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -8630,34 +8238,17 @@
     }
    },
    {
-    "label": "Strings",
-    "glyph": "≡",
-    "title": "Extracting strings",
-    "action": {
-     "op": "strings"
-    }
-   },
-   {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -8669,6 +8260,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -8677,7 +8284,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -8697,13 +8304,12 @@
   ],
   "extra": [
    {
-    "label": "Signature",
-    "glyph": "✓",
-    "title": "Verifying signature",
+    "label": "Strings",
+    "glyph": "≡",
+    "title": "Extracting strings",
     "action": {
-     "op": "verify_signature"
-    },
-    "keywords": "authenticode signed certificate"
+     "op": "strings"
+    }
    },
    {
     "label": "Capabilities",
@@ -8758,13 +8364,27 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     },
+     {
+      "label": "Signature",
+      "title": "Verifying signature",
+      "action": {
+       "op": "verify_signature"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -8800,7 +8420,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -8885,26 +8505,17 @@
     "def": 0
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -8916,6 +8527,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -8924,7 +8551,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -8944,15 +8571,6 @@
   ],
   "extra": [
    {
-    "label": "Signature",
-    "glyph": "✓",
-    "title": "Verifying signature",
-    "action": {
-     "op": "verify_signature"
-    },
-    "keywords": "authenticode signed certificate"
-   },
-   {
     "label": "Shelf",
     "glyph": "⊞",
     "shelf": true,
@@ -8965,13 +8583,27 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     },
+     {
+      "label": "Signature",
+      "title": "Verifying signature",
+      "action": {
+       "op": "verify_signature"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -9007,7 +8639,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -9095,26 +8727,17 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -9126,6 +8749,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -9134,7 +8773,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -9142,14 +8781,6 @@
       }
      }
     ]
-   },
-   {
-    "label": "Copy",
-    "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
    },
    {
     "label": "Open in",
@@ -9177,13 +8808,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -9219,7 +8857,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -9307,26 +8945,17 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -9338,6 +8967,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -9346,7 +8991,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -9354,14 +8999,6 @@
       }
      }
     ]
-   },
-   {
-    "label": "Copy",
-    "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
    },
    {
     "label": "Open in",
@@ -9389,13 +9026,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -9431,7 +9075,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -9524,26 +9168,17 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -9555,6 +9190,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -9563,7 +9214,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -9571,14 +9222,6 @@
       }
      }
     ]
-   },
-   {
-    "label": "Copy",
-    "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
    },
    {
     "label": "Open in",
@@ -9617,26 +9260,17 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -9648,6 +9282,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -9656,7 +9306,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -9664,14 +9314,6 @@
       }
      }
     ]
-   },
-   {
-    "label": "Copy",
-    "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
    },
    {
     "label": "Open in",
@@ -9699,13 +9341,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -9741,7 +9390,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -9852,26 +9501,17 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -9883,6 +9523,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -9891,7 +9547,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -9899,14 +9555,6 @@
       }
      }
     ]
-   },
-   {
-    "label": "Copy",
-    "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
    },
    {
     "label": "Open in",
@@ -9934,13 +9582,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -9976,7 +9631,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -10064,26 +9719,17 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -10095,6 +9741,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -10103,7 +9765,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -10111,14 +9773,6 @@
       }
      }
     ]
-   },
-   {
-    "label": "Copy",
-    "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
    },
    {
     "label": "Open in",
@@ -10146,13 +9800,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -10188,7 +9849,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -10276,12 +9937,20 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
+    "sub": [
+     {
+      "label": "Path",
+      "title": "Copying path",
+      "action": {
+       "op": "copy_path"
+      }
+     }
+    ]
    },
    {
     "label": "Open in",
@@ -10362,12 +10031,20 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
+    "id": "copy",
     "label": "Copy",
     "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
+    "sub": [
+     {
+      "label": "Path",
+      "title": "Copying path",
+      "action": {
+       "op": "copy_path"
+      }
+     }
+    ]
    },
    {
     "label": "Open in",
@@ -10448,26 +10125,17 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -10479,6 +10147,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -10487,7 +10171,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -10495,14 +10179,6 @@
       }
      }
     ]
-   },
-   {
-    "label": "Copy",
-    "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
    },
    {
     "label": "Open in",
@@ -10530,13 +10206,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -10572,7 +10255,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {
@@ -10668,26 +10351,17 @@
     "keywords": "send share wifi lan qr mobile transfer"
    },
    {
-    "id": "hashes",
-    "label": "Hash",
-    "glyph": "#",
-    "def": 2,
-    "keywords": "checksum md5 sha",
+    "id": "copy",
+    "label": "Copy",
+    "glyph": "⧉",
+    "def": 0,
+    "keywords": "path checksum hash md5 sha text",
     "sub": [
      {
-      "label": "MD5",
-      "title": "Copying MD5",
+      "label": "Path",
+      "title": "Copying path",
       "action": {
-       "op": "hashes",
-       "algo": "md5"
-      }
-     },
-     {
-      "label": "SHA-1",
-      "title": "Copying SHA1",
-      "action": {
-       "op": "hashes",
-       "algo": "sha1"
+       "op": "copy_path"
       }
      },
      {
@@ -10699,6 +10373,22 @@
       }
      },
      {
+      "label": "SHA-1",
+      "title": "Copying SHA1",
+      "action": {
+       "op": "hashes",
+       "algo": "sha1"
+      }
+     },
+     {
+      "label": "MD5",
+      "title": "Copying MD5",
+      "action": {
+       "op": "hashes",
+       "algo": "md5"
+      }
+     },
+     {
       "label": "SHA-512",
       "title": "Copying SHA512",
       "action": {
@@ -10707,7 +10397,7 @@
       }
      },
      {
-      "label": "All",
+      "label": "Hash report",
       "title": "Writing hash report",
       "action": {
        "op": "hashes",
@@ -10715,14 +10405,6 @@
       }
      }
     ]
-   },
-   {
-    "label": "Copy",
-    "glyph": "⧉",
-    "title": "Copying path",
-    "action": {
-     "op": "copy_path"
-    }
    },
    {
     "label": "Open in",
@@ -10750,13 +10432,20 @@
     "keywords": "share r2 cloudflare link cloud"
    },
    {
-    "label": "Real type",
+    "id": "check",
+    "label": "Check",
     "glyph": "?",
-    "title": "Checking real type",
-    "action": {
-     "op": "identify"
-    },
-    "keywords": "identify magic fake extension disguised"
+    "def": 0,
+    "keywords": "real type identify magic fake extension disguised signature authenticode signed certificate",
+    "sub": [
+     {
+      "label": "Real type",
+      "title": "Checking real type",
+      "action": {
+       "op": "identify"
+      }
+     }
+    ]
    },
    {
     "label": "VirusTotal",
@@ -10792,7 +10481,7 @@
      "op": "shred"
     },
     "ask": [],
-    "danger": "Overwrite and permanently delete. This cannot be undone.",
+    "danger": "Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.",
     "keywords": "secure delete wipe destroy"
    },
    {

@@ -4,7 +4,7 @@ import { golden, memoryStorage } from './golden.mjs';
 
 globalThis.localStorage = memoryStorage();
 const menu = await import('../../src/menu.js');
-const { menuFor, buildMenu, kindOf, extOf, menuKind, flatActions, SAMPLES, ctx, prefs, savePrefs, noteUse } = menu;
+const { migrate, menuFor, buildMenu, kindOf, extOf, menuKind, flatActions, SAMPLES, ctx, prefs, savePrefs, noteUse } = menu;
 
 const APPS = [{ id: 'hxd', label: 'HxD', kinds: ['any'] }, { id: 'ghidra', label: 'Ghidra', kinds: ['exe'] }, { id: 'wireshark', label: 'Wireshark', kinds: ['pcap'] }];
 const CASES = {
@@ -92,4 +92,31 @@ test('every action the UI can send, for the Rust side to check it parses', () =>
   const all = [...seen.values()].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   golden('actions', all);
   assert.ok(all.length > 40);
+});
+
+test('settings saved by 1.4.1 still work: merged wedges keep their pins, hides and use counts', () => {
+  // exactly what 1.4.1 wrote for a user who pinned and used the old wedges
+  localStorage.setItem('rotae.menu', JSON.stringify({
+    pinned: { video: ['fit-size', 'compress'], exe: ['hashes'] },
+    hidden: { text: ['hashes'], image: ['compress'] },
+    usage: { 'video:resize': 3, 'video:compress': 2, 'exe:signature': 4, 'other:real type': 1, 'image:compress': 5 },
+    center: { video: 'compress' },
+    recipes: [{ id: 'r1', name: 'Keep', kind: 'image', steps: [{ action: { op: 'strip_metadata' } }] }],
+  }));
+  const p = prefs();
+  assert.equal(p.v, 2);
+  assert.deepEqual(p.pinned.video, ['make-smaller']);
+  assert.deepEqual(p.pinned.exe, ['copy']);
+  assert.deepEqual(p.hidden.text, ['copy']);
+  assert.deepEqual(p.hidden.image, ['compress'], 'images keep their own Compress wedge');
+  assert.equal(p.usage['video:make-smaller'], 5);
+  assert.equal(p.usage['exe:check'], 4);
+  assert.equal(p.usage['other:check'], 1);
+  assert.equal(p.usage['image:compress'], 5);
+  assert.equal(p.recipes[0].name, 'Keep', 'recipes are untouched');
+  assert.deepEqual(migrate(structuredClone(p)), p, 'running it twice changes nothing');
+  // and the wheel built from them shows the pinned merged wedge
+  const m = menuFor(['a.mp4'], APPS);
+  assert.ok(m.items.some((it) => it.id === 'make-smaller'));
+  localStorage.clear();
 });

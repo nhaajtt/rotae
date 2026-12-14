@@ -1,25 +1,5 @@
 [
  {
-  "op": "ask_claude",
-  "task": "summarize",
-  "lang": "Vietnamese"
- },
- {
-  "op": "ask_claude",
-  "task": "translate",
-  "lang": "English"
- },
- {
-  "op": "ask_claude",
-  "task": "translate",
-  "lang": "Vietnamese"
- },
- {
-  "op": "ask_claude",
-  "task": "translate",
-  "lang": "x"
- },
- {
   "op": "audio_fix",
   "mode": "denoise"
  },

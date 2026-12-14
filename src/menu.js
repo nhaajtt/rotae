@@ -179,16 +179,27 @@ const subtitles = (video) => ({
   ],
 });
 
+/** Video: one wedge for every way of making it smaller (quality, picture size, file size). */
+const smaller = {
+  id: 'make-smaller',
+  label: 'Make smaller',
+  glyph: '⇲',
+  def: 1,
+  keywords: 'compress resize shrink reduce fit size limit discord zalo email mb 1080p 720p 480p',
+  sub: [
+    { label: 'Light', title: 'Compressing video', action: { op: 'compress', level: 'low' } },
+    { label: 'Med', title: 'Compressing video', action: { op: 'compress', level: 'medium' } },
+    { label: 'Strong', title: 'Compressing video', action: { op: 'compress', level: 'high' } },
+    ...[720, 480].map((h) => ({ label: `${h}p`, title: `Resizing to ${h}p`, action: { op: 'resize', value: h } })),
+    ...[8, 25, 50].map((mb) => ({ label: `${mb} MB`, title: `Fitting into ${mb} MB`, action: { op: 'target_size', mb } })),
+    { label: 'Custom MB', title: 'Fitting size', action: { op: 'target_size' }, ask: [{ key: 'mb', label: 'Size limit (MB)', type: 'number', number: true }] },
+  ],
+};
+
 function videoMenu(e, multi) {
   const items = [
     convertItem(['mp4', 'mov', 'webm', 'mkv', 'gif', 'avi'], e),
-    levels('Compressing video'),
-    {
-      label: 'Resize',
-      glyph: '⤡',
-      def: 1,
-      sub: [1080, 720, 480].map((h) => ({ label: `${h}p`, title: `Resizing to ${h}p`, action: { op: 'resize', value: h } })),
-    },
+    smaller,
     {
       label: 'Audio',
       glyph: '♪',
@@ -199,9 +210,9 @@ function videoMenu(e, multi) {
   ];
   items.push(multi ? merge() : { label: 'Trim', glyph: '✂', editor: 'trim' });
   items.push(clean);
-  items.splice(2, 0, fitSize);
-  items.splice(4, 0, toPhone);
+  items.splice(3, 0, toPhone);
   const extra = [
+    { label: 'Resize', glyph: '⤡', def: 0, sub: [1080, 720, 480].map((h) => ({ label: `${h}p`, title: `Resizing to ${h}p`, action: { op: 'resize', value: h } })) },
     speed,
     { label: 'Flip', glyph: '⇋', def: 0, sub: [{ label: 'Mirror', title: 'Flipping', action: { op: 'flip', dir: 'h' } }, { label: 'Upside down', title: 'Flipping', action: { op: 'flip', dir: 'v' } }] },
     { label: 'Rotate', glyph: '↻', def: 0, sub: [90, 180, 270].map((d) => ({ label: `${d}°`, title: `Rotating ${d}°`, action: { op: 'rotate', deg: d } })) },
@@ -237,14 +248,7 @@ function audioMenu(e, multi) {
 function pdfMenu(multi) {
   const items = [
     convertItem(['jpg', 'png', 'webp'], 'pdf', 'Image'),
-    {
-      ...levels('Compressing PDF'),
-      sub: [
-        { label: 'Light', title: 'Compressing PDF', action: { op: 'compress', level: 'low' } },
-        { label: 'Med', title: 'Compressing PDF', action: { op: 'compress', level: 'medium' } },
-        { label: 'Strong', title: 'Compressing PDF', action: { op: 'compress', level: 'high' } },
-      ],
-    },
+    { label: 'Compress', glyph: '⇲', title: 'Compressing PDF', action: { op: 'compress', level: 'medium' }, keywords: 'smaller shrink reduce size' },
     { label: 'Split', glyph: '⊟', title: 'Splitting pages', action: { op: 'split' } },
   ];
   items.push(toPhone);
@@ -275,20 +279,23 @@ function officeMenu(e) {
 
 // Actions every kind of file can use.
 const zip = { label: 'Zip', glyph: '▤', title: 'Zipping', action: { op: 'zip' } };
-const hash = {
-  id: 'hashes',
-  label: 'Hash',
-  glyph: '#',
-  def: 2,
-  keywords: 'checksum md5 sha',
-  sub: [
-    ...['md5', 'sha1', 'sha256', 'sha512'].map((a) => ({ label: a.toUpperCase().replace('SHA', 'SHA-'), title: `Copying ${a.toUpperCase()}`, action: { op: 'hashes', algo: a } })),
-    { label: 'All', title: 'Writing hash report', action: { op: 'hashes', algo: 'all' } },
-  ],
-};
+const hashes = ['sha256', 'sha1', 'md5', 'sha512'].map((a) => ({ label: a.toUpperCase().replace('SHA', 'SHA-'), title: `Copying ${a.toUpperCase()}`, action: { op: 'hashes', algo: a } }));
+const hashReport = { label: 'Hash report', title: 'Writing hash report', action: { op: 'hashes', algo: 'all' } };
+/** One wedge for everything that puts something about the file on the clipboard. */
+const copyItem = (files = true, lead = []) => ({
+  id: 'copy',
+  label: 'Copy',
+  glyph: '⧉',
+  def: 0,
+  keywords: 'path checksum hash md5 sha text',
+  sub: [...lead, copyPath, ...(files ? [...hashes, hashReport] : [])],
+});
 
 // Long-tail actions for any file: reachable under More, promoted to the wheel once used.
-const identify = { label: 'Real type', glyph: '?', title: 'Checking real type', action: { op: 'identify' }, keywords: 'identify magic fake extension disguised' };
+const identify = { label: 'Real type', title: 'Checking real type', action: { op: 'identify' } };
+const signature = { label: 'Signature', title: 'Verifying signature', action: { op: 'verify_signature' } };
+/** What a file really is, and (for programs) who signed it. */
+const check = (exe = false) => ({ id: 'check', label: 'Check', glyph: '?', def: 0, keywords: 'real type identify magic fake extension disguised signature authenticode signed certificate', sub: [identify, ...(exe ? [signature] : [])] });
 const virusTotal = { label: 'VirusTotal', glyph: '⛨', title: 'Looking up on VirusTotal', action: { op: 'virus_total' }, keywords: 'malware virus scan reputation' };
 const encrypt = {
   label: 'Encrypt',
@@ -305,7 +312,7 @@ const shred = {
   title: 'Shredding',
   action: { op: 'shred' },
   ask: [],
-  danger: 'Overwrite and permanently delete. This cannot be undone.',
+  danger: 'Overwrites the file and deletes it. This cannot be undone. On an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies may remain.',
   keywords: 'secure delete wipe destroy',
 };
 const locks = { label: 'In use by', glyph: '⊘', title: 'Finding programs using it', action: { op: 'locks' }, keywords: 'locked who using process' };
@@ -325,7 +332,7 @@ const base64 = { label: 'Base64', glyph: '⌁', title: 'Encoding Base64', action
 const shelf = { label: 'Shelf', glyph: '⊞', shelf: true, keywords: 'keep later stash basket collect' };
 const toPhone = { label: 'To phone', glyph: '▯', share: 'phone', keywords: 'send share wifi lan qr mobile transfer' };
 const upload = { label: 'Upload link', glyph: '☁', share: 'upload', keywords: 'share r2 cloudflare link cloud' };
-const common = () => [shelf, upload, identify, virusTotal, encrypt, shred, locks, pathAs, base64];
+const common = (exe = false) => [shelf, upload, check(exe), virusTotal, encrypt, shred, locks, pathAs, base64];
 const copyPath = { label: 'Path', title: 'Copying path', action: { op: 'copy_path' } };
 
 /** "Open in" with the installed tools for these kinds, or null when none are installed. */
@@ -355,22 +362,8 @@ function textMenu(e, multi, apps, paths) {
       ],
     });
   items.push(openIn(apps, ['text']));
-  items.push({
-    label: 'Copy',
-    glyph: '⧉',
-    def: 0,
-    sub: [{ label: 'Text', title: 'Copying text', action: { op: 'copy_text' } }, copyPath],
-  });
-  items.push(zip, hash);
-  const claude = [
-    { id: 'translate', label: 'Translate', glyph: '文', def: 0, keywords: 'claude ai language vietnamese english', sub: [
-      { label: 'Tiếng Việt', title: 'Translating', action: { op: 'ask_claude', task: 'translate', lang: 'Vietnamese' } },
-      { label: 'English', title: 'Translating', action: { op: 'ask_claude', task: 'translate', lang: 'English' } },
-      { label: 'Other…', title: 'Translating', action: { op: 'ask_claude', task: 'translate' }, ask: [{ key: 'lang', label: 'Into which language?' }] },
-    ] },
-    { label: 'Summarize', glyph: '≣', title: 'Summarizing', action: { op: 'ask_claude', task: 'summarize', lang: 'Vietnamese' }, keywords: 'claude ai summary tl;dr' },
-  ];
-  const extra = [...claude, ...(['md', 'markdown', 'html', 'htm'].includes(e) ? [{ label: 'Word', glyph: 'W', title: 'Converting to DOCX', action: { op: 'convert', to: 'docx' }, keywords: 'docx word document' }] : []), { label: 'QR code', glyph: '⌗', title: 'Making QR code', action: { op: 'qr_make' }, keywords: 'qr' }, { label: 'Decode Base64', glyph: '⌁', title: 'Decoding Base64', action: { op: 'base64', decode: true } }, ...common()];
+  items.push(copyItem(true, [{ label: 'Text', title: 'Copying text', action: { op: 'copy_text' } }]), zip);
+  const extra = [...(['md', 'markdown', 'html', 'htm'].includes(e) ? [{ label: 'Word', glyph: 'W', title: 'Converting to DOCX', action: { op: 'convert', to: 'docx' }, keywords: 'docx word document' }] : []), { label: 'QR code', glyph: '⌗', title: 'Making QR code', action: { op: 'qr_make' }, keywords: 'qr' }, { label: 'Decode Base64', glyph: '⌁', title: 'Decoding Base64', action: { op: 'base64', decode: true } }, ...common()];
   return { center: convert('pdf'), items: items.filter(Boolean), extra };
 }
 
@@ -381,19 +374,18 @@ function exeMenu(multi, apps) {
     openIn(apps.filter((a) => ['ida', 'ghidra', 'binja'].includes(a.id)), ['exe'], 'Reverse', '⌬'),
     openIn(apps.filter((a) => ['die', 'pebear', 'dnspy', 'ilspy', 'hxd'].includes(a.id)), ['exe'], 'Inspect', '⌕'),
     !multi && { label: 'Info', glyph: 'ⓘ', title: 'Reading PE header', action: { op: 'pe_info' } },
-    !multi && { label: 'Strings', glyph: '≡', title: 'Extracting strings', action: { op: 'strings' } },
     openIn(apps, ['text'], 'IDE', '⌨'),
-    hash,
+    copyItem(),
     zip,
   ].filter(Boolean);
   const extra = [
-    { label: 'Signature', glyph: '✓', title: 'Verifying signature', action: { op: 'verify_signature' }, keywords: 'authenticode signed certificate' },
+    !multi && { label: 'Strings', glyph: '≡', title: 'Extracting strings', action: { op: 'strings' } },
     ctx.sandbox && { label: 'Sandbox', glyph: '◫', title: 'Opening in Windows Sandbox', action: { op: 'sandbox' }, keywords: 'run safely isolated' },
     !multi && { label: 'Capabilities', glyph: '⌬', title: 'Running capa', action: { op: 'tool', tool: 'capa' }, keywords: 'capa mandiant behaviour' },
     !multi && { label: 'Hidden strings', glyph: '≡', title: 'Running FLOSS', action: { op: 'tool', tool: 'floss' }, keywords: 'floss obfuscated strings' },
     !multi && { label: 'YARA scan', glyph: '⌖', title: 'Scanning with YARA', action: { op: 'tool', tool: 'yara' }, keywords: 'yara rules malware detect' },
     !multi && { label: 'Unpack UPX', glyph: '⇪', title: 'Unpacking', action: { op: 'tool', tool: 'upx' }, keywords: 'upx packer' },
-    ...common(),
+    ...common(true),
   ].filter(Boolean);
   const center = debug
     ? { label: 'x64dbg', app: 'x64dbg' }
@@ -405,8 +397,7 @@ function archiveMenu(apps) {
   const items = [
     { label: 'Extract', glyph: '⇪', title: 'Extracting', action: { op: 'extract' } },
     toPhone,
-    hash,
-    { label: 'Copy', glyph: '⧉', title: copyPath.title, action: copyPath.action },
+    copyItem(),
     openIn(apps, ['any']),
   ].filter(Boolean);
   return { center: { label: 'Extract', title: 'Extracting', action: { op: 'extract' } }, items, extra: common() };
@@ -419,8 +410,7 @@ function genericMenu(paths, apps, lead = []) {
     ...lead,
     zip,
     toPhone,
-    files && hash,
-    { label: 'Copy', glyph: '⧉', title: copyPath.title, action: copyPath.action },
+    copyItem(files),
     openIn(apps, ['any']),
   ].filter(Boolean);
   const age = paths.length === 1 && extOf(paths[0]) === 'age';
@@ -468,12 +458,43 @@ export const menuKind = (paths) => {
   return kinds.length === 1 ? kinds[0] : 'mixed';
 };
 
+/** Wedges that were merged into another in 1.5, as old id -> new id. '*' is every kind of file. */
+const MOVED = {
+  '*': { hashes: 'copy', 'real type': 'check', signature: 'check' },
+  video: { compress: 'make-smaller', resize: 'make-smaller', 'fit-size': 'make-smaller' },
+};
+
+/** Brings what 1.4 saved (pinned, hidden and used wedges) over to the merged wedges. Safe to run twice. */
+export function migrate(p) {
+  if (p.v >= 2) return p;
+  const to = (kind, id) => MOVED[kind]?.[id] ?? MOVED['*'][id] ?? id;
+  const lists = (m) => Object.fromEntries(Object.entries(m).map(([kind, ids]) => [kind, [...new Set((ids || []).map((id) => to(kind, id)))]]));
+  if (p.pinned) p.pinned = lists(p.pinned);
+  if (p.hidden) p.hidden = lists(p.hidden);
+  if (p.usage) {
+    const used = {};
+    for (const [k, n] of Object.entries(p.usage)) {
+      const i = k.indexOf(':');
+      const key = `${k.slice(0, i)}:${to(k.slice(0, i), k.slice(i + 1))}`;
+      used[key] = (used[key] || 0) + n;
+    }
+    p.usage = used;
+  }
+  p.v = 2;
+  return p;
+}
+
 export function prefs() {
+  let p;
   try {
-    return JSON.parse(localStorage.getItem(KEY)) || {};
+    p = JSON.parse(localStorage.getItem(KEY)) || {};
   } catch {
     return {};
   }
+  if (p.v >= 2) return p;
+  p = migrate(p);
+  savePrefs(p);
+  return p;
 }
 
 export function savePrefs(p) {
