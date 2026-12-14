@@ -2,6 +2,7 @@
 name = "rotae"
 version = "1.4.1"
 edition = "2021"
+publish = false
 
 [lib]
 name = "rotae_lib"
@@ -68,6 +69,8 @@ windows-sys = { version = "0.61", features = [
   "Win32_Storage_FileSystem",
 ] }
 windows-registry = "0.6.1"
+# the macro that makes the wheel's drop target needs this crate by name
+windows-core = "0.62"
 windows = { version = "0.62", features = [
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",

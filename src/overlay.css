@@ -64,3 +64,13 @@ body.parked::before {
 body.parked #wheel {
   display: none;
 }
+
+/* Windows Shift-drag, before the drag has said what it carries: a window with no visible pixel is
+   skipped by the system when it looks for the drop target, so the waiting window holds a film so
+   faint that nobody sees it (about 1% black) but that the drag can find. */
+body.quiet::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.012);
+}

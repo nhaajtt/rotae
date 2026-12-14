@@ -1,5 +1,9 @@
 mod apps;
 mod clipboard;
+#[cfg(windows)]
+mod drag;
+#[cfg(windows)]
+mod droptarget;
 mod engines;
 #[cfg(windows)]
 mod explorer;
@@ -119,66 +123,7 @@ fn bin_dir(app: &tauri::App) -> std::path::PathBuf {
 
 #[cfg(windows)]
 fn start_drag_watch(app: tauri::AppHandle) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use tauri::Emitter;
-    use win::HookEvent;
-
-    let (tx, rx) = std::sync::mpsc::channel();
-    win::start_hook(tx);
-    let open = AtomicBool::new(false);
-    std::thread::spawn(move || {
-        let mut last_move = std::time::Instant::now();
-        for ev in rx {
-            match ev {
-                HookEvent::ShiftDrag { ox, oy } => {
-                    let s = settings::get(&app);
-                    if !s.enabled || win::is_own_window_at(ox, oy) || (s.explorer_only && !win::is_explorer_at(ox, oy)) {
-                        continue;
-                    }
-                    // Shift-drag from empty space in Explorer selects files with a box: not a file drag
-                    if win::is_explorer_at(ox, oy) && !explorer::on_item(ox, oy) {
-                        continue;
-                    }
-                    let paths = explorer::selection(win::root_handle_at(ox, oy));
-                    log(&format!("shift-drag from {ox},{oy}: {paths:?}"));
-                    if paths.is_empty() {
-                        continue;
-                    }
-                    open.store(true, Ordering::SeqCst);
-                    windows::show_overlay(&app, ox, oy, &paths);
-                }
-                HookEvent::Moved { x, y } => {
-                    // high-rate mice report up to 8000 moves a second; ~120 updates are plenty
-                    if open.load(Ordering::SeqCst) && last_move.elapsed() >= std::time::Duration::from_millis(8) {
-                        last_move = std::time::Instant::now();
-                        windows::overlay_pointer(&app, x, y, false);
-                    }
-                }
-                HookEvent::Peek { root } => {
-                    if settings::get(&app).peek {
-                        let paths = explorer::selection(root);
-                        if let Some(p) = paths.first() {
-                            let _ = windows::open_peek_now(app.clone(), p.display().to_string());
-                        }
-                    }
-                }
-                HookEvent::Key { n } => {
-                    if open.load(Ordering::SeqCst) {
-                        let _ = app.emit_to("overlay", "overlay:key", n);
-                        if n == 0 {
-                            open.store(false, Ordering::SeqCst);
-                            windows::hide_overlay_later(&app);
-                        }
-                    }
-                }
-                HookEvent::Released { x, y } => {
-                    if open.swap(false, Ordering::SeqCst) {
-                        windows::overlay_pointer(&app, x, y, true);
-                    }
-                }
-            }
-        }
-    });
+    drag::start(app);
 }
 
 /// Linux: drags reach the wheel through its drop strip at the screen edge (see windows.rs), and on

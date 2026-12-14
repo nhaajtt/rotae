@@ -37,6 +37,7 @@ fn floating(app: &AppHandle, label: &str, page: &str, size: (f64, f64)) -> tauri
         .visible(false);
     // Windows: never accept the drop itself, releasing over the menu cancels Explorer's move.
     // Linux: the wheel is reached by dragging onto it, so it takes drops (as a copy).
+    // The wheel's own window gets its own drop target (droptarget.rs); the stock handler is off for all.
     #[cfg(windows)]
     let b = b.disable_drag_drop_handler();
     b.build()
@@ -128,7 +129,7 @@ pub mod zone {
             // Shift-drag: the wheel is already under the pointer, now its menu can be built
             DragDropEvent::Enter { paths, .. } if !paths.is_empty() && wheel_open() && AWAITING.swap(false, Ordering::SeqCst) => {
                 let warnings = paths.iter().take(50).filter_map(|p| crate::engines::security::disguise(p)).collect();
-                let _ = app.emit_to("overlay", "overlay:show", Show { paths, backdrop: None, warnings, waiting: false });
+                let _ = app.emit_to("overlay", "overlay:show", Show { sid: 0, paths, backdrop: None, warnings, waiting: false, quiet: false });
             }
             DragDropEvent::Enter { paths, position } if !paths.is_empty() && !wheel_open() => {
                 let Some(w) = app.get_webview_window("overlay") else { return };
@@ -151,17 +152,24 @@ pub mod zone {
     }
 }
 
-/// Monitor rectangle (physical) and scale for the point.
+/// Monitor rectangle (physical) and scale for the point. A point in no monitor (a gap between two
+/// of different sizes, or one that was just unplugged) takes the nearest one, never the first.
 fn monitor_at(w: &WebviewWindow, x: i32, y: i32) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>, f64)> {
     let ms = w.available_monitors().ok()?;
-    let m = ms
-        .iter()
-        .find(|m| {
-            let (p, s) = (m.position(), m.size());
-            x >= p.x && y >= p.y && x < p.x + s.width as i32 && y < p.y + s.height as i32
-        })
-        .or(ms.first())?;
+    let rects: Vec<(i32, i32, i32, i32)> = ms.iter().map(|m| (m.position().x, m.position().y, m.size().width as i32, m.size().height as i32)).collect();
+    let i = nearest(&rects, x, y)?;
+    let m = &ms[i];
     Some((*m.position(), *m.size(), m.scale_factor()))
+}
+
+/// Index of the rectangle (x, y, width, height) holding the point, or else the closest one.
+fn nearest(rects: &[(i32, i32, i32, i32)], x: i32, y: i32) -> Option<usize> {
+    let away = |&(rx, ry, rw, rh): &(i32, i32, i32, i32)| {
+        let dx = (rx - x).max(0).max(x - (rx + rw - 1)) as i64;
+        let dy = (ry - y).max(0).max(y - (ry + rh - 1)) as i64;
+        dx * dx + dy * dy
+    };
+    rects.iter().enumerate().min_by_key(|(_, r)| away(r)).map(|(i, _)| i)
 }
 
 #[cfg(windows)]
@@ -182,6 +190,8 @@ fn place(w: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) {
 
 #[derive(serde::Serialize, Clone)]
 struct Show<'a> {
+    /// which opening this is, so a late message for an earlier wheel can be told apart
+    sid: u32,
     paths: &'a [PathBuf],
     /// data: URL of what's behind the menu, for the glass to bend
     backdrop: Option<String>,
@@ -189,6 +199,8 @@ struct Show<'a> {
     warnings: Vec<String>,
     /// Linux Shift-drag: the wheel is up and the drag (with its files) is about to reach it
     waiting: bool,
+    /// Windows Shift-drag: the wheel is not drawn until the drag has told what it carries
+    quiet: bool,
 }
 
 #[cfg(windows)]
@@ -207,22 +219,94 @@ fn backdrop(_: i32, _: i32, _: i32) -> Option<String> {
 /// Top-left of the overlay on screen (physical), to turn cursor positions into menu coordinates.
 static ORIGIN: Mutex<(i32, i32)> = Mutex::new((0, 0));
 
+/// Where the wheel's window goes for a pointer at (x, y): left, top, side (physical), kept on screen.
+fn geometry(w: &WebviewWindow, x: i32, y: i32) -> (i32, i32, i32) {
+    let (mp, ms, scale) = monitor_at(w, x, y).unwrap_or((PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1080), 1.0));
+    let s = (OVERLAY * scale).round() as i32;
+    // the wheel may hang a little over a screen edge, but never over onto a screen with another scale:
+    // the picture would be drawn at the wrong size there
+    let mixed = w.available_monitors().is_ok_and(|ms| ms.len() > 1 && ms.iter().any(|m| (m.scale_factor() - scale).abs() > 0.01));
+    let over = if mixed { 0 } else { ((OVERLAY / 2.0 - REACH) * scale).round() as i32 };
+    let left = (x - s / 2).clamp(mp.x - over, mp.x + ms.width as i32 - s + over);
+    let top = (y - s / 2).clamp(mp.y - over, mp.y + ms.height as i32 - s + over);
+    (left, top, s)
+}
+
 /// Shows the radial menu for `paths` centred on (x, y) (physical screen coordinates), kept on screen.
 pub fn show_overlay(app: &AppHandle, x: i32, y: i32, paths: &[PathBuf]) {
     let Some(w) = app.get_webview_window("overlay") else { return };
-    let (mp, ms, scale) = monitor_at(&w, x, y).unwrap_or((PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1080), 1.0));
-    let s = (OVERLAY * scale).round() as i32;
-    let over = ((OVERLAY / 2.0 - REACH) * scale).round() as i32;
-    let left = (x - s / 2).clamp(mp.x - over, mp.x + ms.width as i32 - s + over);
-    let top = (y - s / 2).clamp(mp.y - over, mp.y + ms.height as i32 - s + over);
+    let (left, top, s) = geometry(&w, x, y);
     *ORIGIN.lock().unwrap_or_else(|e| e.into_inner()) = (left, top);
-    SHOWN.fetch_add(1, Ordering::SeqCst);
+    let sid = SHOWN.fetch_add(1, Ordering::SeqCst) + 1;
     WHEEL.store(true, Ordering::SeqCst);
     let warnings = paths.iter().take(50).filter_map(|p| crate::engines::security::disguise(p)).collect();
-    let _ = w.emit("overlay:show", Show { paths, backdrop: backdrop(left, top, s), warnings, waiting: paths.is_empty() });
+    let _ = w.emit("overlay:show", Show { sid, paths, backdrop: backdrop(left, top, s), warnings, waiting: paths.is_empty(), quiet: false });
     place(&w, left, top, s, s);
     #[cfg(windows)]
     crate::win::set_menu_open(true);
+}
+
+/// Windows: a Shift-drag was noticed, but what is dragged is not known yet. The window goes under the
+/// pointer, invisible, so that the drag can tell it (through OLE) what it carries. Returns the opening's
+/// number, and how long the picture of the screen behind took.
+#[cfg(windows)]
+pub fn open_quiet(app: &AppHandle, x: i32, y: i32) -> Option<(u32, std::time::Duration)> {
+    let w = app.get_webview_window("overlay")?;
+    let (left, top, s) = geometry(&w, x, y);
+    *ORIGIN.lock().unwrap_or_else(|e| e.into_inner()) = (left, top);
+    let sid = SHOWN.fetch_add(1, Ordering::SeqCst) + 1;
+    WHEEL.store(true, Ordering::SeqCst);
+    let t = std::time::Instant::now();
+    let behind = backdrop(left, top, s);
+    let took = t.elapsed();
+    let _ = w.emit("overlay:show", Show { sid, paths: &[], backdrop: behind, warnings: vec![], waiting: true, quiet: true });
+    crate::droptarget::placed(left, top);
+    place(&w, left, top, s, s);
+    // on the window's own thread; the drag is already looking for its target, so this goes first
+    if let Ok(h) = w.hwnd() {
+        let top = h.0 as isize;
+        let _ = app.run_on_main_thread(move || crate::droptarget::register(windows::Win32::Foundation::HWND(top as _)));
+    }
+    Some((sid, took))
+}
+
+/// The wheel's window steps aside (away) or back, so the pointer leaves it and comes in again.
+#[cfg(windows)]
+pub fn displace(app: &AppHandle, away: bool) {
+    let Some(w) = app.get_webview_window("overlay") else { return };
+    let (left, top) = *ORIGIN.lock().unwrap_or_else(|e| e.into_inner());
+    let (dx, s) = (if away { 700 } else { 0 }, (OVERLAY * w.scale_factor().unwrap_or(1.0)).round() as i32);
+    if away {
+        crate::droptarget::placed(left + dx, top);
+    } else {
+        crate::droptarget::placed(left, top);
+    }
+    place(&w, left + dx, top, s, s);
+}
+
+/// The drag has told what it carries: the wheel appears with its wedges.
+#[cfg(windows)]
+pub fn give_files(app: &AppHandle, sid: u32, paths: &[PathBuf]) {
+    if SHOWN.load(Ordering::SeqCst) != sid || !wheel_open() {
+        return;
+    }
+    let warnings = paths.iter().take(50).filter_map(|p| crate::engines::security::disguise(p)).collect();
+    let _ = app.emit_to("overlay", "overlay:show", Show { sid, paths, backdrop: None, warnings, waiting: false, quiet: false });
+    crate::win::set_menu_open(true);
+}
+
+/// The opening the wheel is in now (0 before the first).
+pub fn current_sid() -> u32 {
+    SHOWN.load(Ordering::SeqCst)
+}
+
+/// The wheel's pointer for a place inside its window (physical pixels from its top-left corner).
+pub fn pointer_in(app: &AppHandle, x: i32, y: i32, drop: bool) {
+    let event = if drop { "overlay:drop" } else { "overlay:move" };
+    let _ = app.emit_to("overlay", event, (x, y));
+    if drop {
+        hide_overlay_later(app);
+    }
 }
 
 /// Cursor moved (`drop` = button released) during a drag that has the menu open.
@@ -261,7 +345,7 @@ pub fn hide_overlay_later(app: &AppHandle) {
 
 pub fn hide_overlay(app: &AppHandle) {
     #[cfg(windows)]
-    crate::win::set_menu_open(false);
+    crate::win::reset_drag();
     WHEEL.store(false, Ordering::SeqCst);
     #[cfg(not(windows))]
     zone::BY_SHIFT.store(false, Ordering::SeqCst);
@@ -580,4 +664,31 @@ pub async fn file_info(path: String) -> Result<FileInfo, String> {
         warning: if m.is_file() { crate::engines::security::disguise(&p) } else { None },
         items: if m.is_dir() { std::fs::read_dir(&p).ok().map(|r| r.count()) } else { None },
     })
+}
+
+#[cfg(test)]
+mod seam_tests {
+    use super::nearest;
+
+    // 1080p at 100% left, 4K at 150% (2560x1440 logical) right and raised, as a laptop dock can set it up
+    const M: [(i32, i32, i32, i32); 2] = [(0, 0, 1920, 1080), (1920, -400, 3840, 2160)];
+
+    #[test]
+    fn a_point_inside_a_screen_picks_that_screen() {
+        assert_eq!(nearest(&M, 100, 100), Some(0));
+        assert_eq!(nearest(&M, 1919, 500), Some(0));
+        assert_eq!(nearest(&M, 1920, 500), Some(1));
+        assert_eq!(nearest(&M, 5000, 1700), Some(1));
+    }
+
+    #[test]
+    fn a_point_in_the_gap_picks_the_closest_screen_not_the_first() {
+        // below the 1080p screen, right of nothing: the gap under the left screen
+        assert_eq!(nearest(&M, 1000, 1700), Some(0));
+        // above the right screen's top edge but past the left one
+        assert_eq!(nearest(&M, 2500, -900), Some(1));
+        // far off the right: still the right screen
+        assert_eq!(nearest(&M, 20000, 0), Some(1));
+        assert_eq!(nearest(&[], 0, 0), None);
+    }
 }

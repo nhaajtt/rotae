@@ -71,10 +71,15 @@ function middle() {
 // apps installed (or add-ons downloaded) since start show up on the wheel without a restart
 let contextAt = Date.now();
 let shown = 0;
+let opening = 0; // which opening of the wheel the page is showing (the second message of one opening is the files)
+let screenPic = null; // the screen behind, taken when the opening began
 
 listen('overlay:show', async ({ payload }) => {
+  const same = payload.sid && payload.sid === opening; // the files of a wheel that is already waiting
+  opening = payload.sid || 0;
   const my = ++shown;
   document.body.classList.remove('parked');
+  document.body.classList.toggle('quiet', !!payload.quiet);
   if (Date.now() - contextAt > 60000) {
     contextAt = Date.now();
     setTimeout(() => loadContext(invoke), 1500);
@@ -91,19 +96,31 @@ listen('overlay:show', async ({ payload }) => {
   wheel.warned = warnings.length > 0;
   wheel.set(menu ? menu.items : []);
   middle();
-  wheel.behind(null);
+  if (!same) screenPic = null;
+  wheel.behind(same ? screenPic : null);
+  // Windows Shift-drag: nothing is drawn until the drag has told what it carries
+  if (payload.quiet) {
+    if (payload.backdrop) pictureBehind(payload.backdrop, my, payload.sid);
+    return;
+  }
   wheel.show();
   if (!payload.backdrop) return;
-  // the glass bends the screen as it was a moment before the wheel came up
+  pictureBehind(payload.backdrop, my, 0);
+});
+
+/** The glass bends the screen as it was a moment before the wheel came up. */
+async function pictureBehind(url, my, sid) {
   const screen = new Image();
-  screen.src = payload.backdrop;
+  screen.src = url;
   try {
     await screen.decode();
   } catch {
     return;
   }
-  if (my === shown) wheel.behind(screen);
-});
+  if (sid && sid !== opening) return; // a newer opening has begun
+  if (sid) screenPic = screen;
+  if (sid || my === shown) wheel.behind(screen);
+}
 
 async function drop() {
   const { hot } = wheel;
