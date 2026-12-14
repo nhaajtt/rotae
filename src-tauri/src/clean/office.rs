@@ -403,6 +403,106 @@ fn filter_xml(xml: &[u8], decide: &dyn Fn(&str) -> Act) -> Result<Vec<u8>> {
     Ok(w.into_inner())
 }
 
+/// A tracked deletion of a paragraph mark joins the paragraph with the next one when the change is accepted, and
+/// the joined paragraph keeps the properties of the first one. Only direct siblings are joined (a table in between
+/// keeps the break).
+pub(super) fn merge_deleted_marks(xml: &[u8]) -> Result<Vec<u8>> {
+    if !xml.windows(3).any(|w| w == b"del") {
+        return Ok(xml.to_vec());
+    }
+    let mut r = Reader::from_reader(xml);
+    let mut evs: Vec<Event<'static>> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    let mut open_p: Vec<usize> = Vec::new();
+    let mut end_of: std::collections::HashMap<usize, usize> = Default::default();
+    let mut marked: Vec<usize> = Vec::new();
+    loop {
+        let ev = r.read_event().context("a part of the file is not valid XML")?;
+        if matches!(ev, Event::Eof) {
+            break;
+        }
+        let idx = evs.len();
+        match &ev {
+            Event::Start(e) => {
+                let n = e.local_name().as_ref().to_string();
+                if n == "del" && in_mark(&names) {
+                    marked.extend(open_p.last());
+                }
+                if n == "p" {
+                    open_p.push(idx);
+                }
+                names.push(n);
+            }
+            Event::Empty(e) => {
+                if e.local_name().as_ref() == "del" && in_mark(&names) {
+                    marked.extend(open_p.last());
+                }
+            }
+            Event::End(_) => {
+                if names.pop().as_deref() == Some("p") {
+                    if let Some(s) = open_p.pop() {
+                        end_of.insert(s, idx);
+                    }
+                }
+            }
+            _ => {}
+        }
+        evs.push(ev.into_owned());
+    }
+    let blank = |e: &Event| matches!(e, Event::Text(t) if t.xml10_content().trim().is_empty());
+    let is_start = |e: &Event, n: &str| matches!(e, Event::Start(b) if b.local_name().as_ref() == n);
+    let mut gone = vec![false; evs.len()];
+    for s in marked {
+        let Some(&e) = end_of.get(&s) else { continue };
+        let mut i = e + 1;
+        while i < evs.len() && blank(&evs[i]) {
+            i += 1;
+        }
+        if i >= evs.len() || !is_start(&evs[i], "p") {
+            continue;
+        }
+        // the end of the first paragraph and the start and properties of the next one go: the first keeps its own
+        gone[e] = true;
+        gone[i] = true;
+        let close = end_of.get(&i).copied().unwrap_or(evs.len());
+        let mut j = i + 1;
+        while j < close && blank(&evs[j]) {
+            j += 1;
+        }
+        if j < close && is_start(&evs[j], "pPr") {
+            let mut depth = 0usize;
+            for (k, ev) in evs.iter().enumerate().take(close).skip(j) {
+                gone[k] = true;
+                match ev {
+                    Event::Start(_) => depth += 1,
+                    Event::End(_) => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        } else if j < close && matches!(&evs[j], Event::Empty(b) if b.local_name().as_ref() == "pPr") {
+            gone[j] = true;
+        }
+    }
+    let mut w = Writer::new(Vec::new());
+    for (k, ev) in evs.iter().enumerate() {
+        if !gone[k] {
+            w.write_event(ev.clone())?;
+        }
+    }
+    Ok(w.into_inner())
+}
+
+/// True when the open elements end in paragraph, paragraph properties, run properties.
+fn in_mark(names: &[String]) -> bool {
+    let n = names.len();
+    n >= 3 && names[n - 3] == "p" && names[n - 2] == "pPr" && names[n - 1] == "rPr"
+}
+
 fn drop_elements(xml: &[u8], names: &[&str]) -> Result<Vec<u8>> {
     filter_xml(xml, &|n| if names.contains(&n) { Act::Drop } else { Act::Keep })
 }
@@ -729,7 +829,8 @@ pub fn clean(d: &[u8], remove_notes: bool) -> Result<Vec<u8>> {
             } else if name == "word/settings.xml" {
                 drop_elements(data, &["rsids"])?
             } else if is_text_part(name) {
-                filter_xml(data, &|n| {
+                let merged = if name.starts_with("word/") { merge_deleted_marks(data)? } else { data.clone() };
+                filter_xml(&merged, &|n| {
                     if matches!(
                         n,
                         "del"

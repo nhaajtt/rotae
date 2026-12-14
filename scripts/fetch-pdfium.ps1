@@ -23,7 +23,10 @@ try {
     if ($got -ne $archiveSha) { throw "pdfium archive hash differs: $got" }
     $out = Join-Path $work 'unpacked'
     New-Item -ItemType Directory $out | Out-Null
-    tar -xzf $tgz -C $out
+    # the tar that ships with Windows (another tar on the path may not read drive letters)
+    $tar = Join-Path (Join-Path $env:SystemRoot 'System32') 'tar.exe'
+    if (-not (Test-Path $tar)) { $tar = 'tar' }
+    & $tar -xzf $tgz -C $out
     if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
     $dll = Join-Path (Join-Path $out 'bin') 'pdfium.dll'
     $got = Get-Sha $dll

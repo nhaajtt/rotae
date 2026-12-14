@@ -353,6 +353,20 @@ fn word_author_comments_and_tracked_changes_go_and_the_text_stays() {
 }
 
 #[test]
+fn word_deleted_paragraph_mark_joins_the_paragraphs_like_accept() {
+    let doc = r#"<?xml version="1.0"?><w:document xmlns:w="w"><w:body><w:p><w:pPr><w:rPr><w:del w:id="1" w:author="Bob"/></w:rPr></w:pPr><w:r><w:t>First half, </w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>second half.</w:t></w:r></w:p><w:p><w:r><w:t>Separate.</w:t></w:r></w:p></w:body></w:document>"#;
+    let out = super::office::merge_deleted_marks(doc.as_bytes()).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(out.matches("<w:p>").count() + out.matches("<w:p ").count(), 2, "{out}");
+    assert!(out.contains("First half, </w:t></w:r><w:r><w:t>second half."), "{out}");
+    assert!(!out.contains("w:jc"), "the joined paragraph keeps the first one's properties: {out}");
+    // a paragraph before a table keeps its break (nothing to join with)
+    let tbl = r#"<w:body xmlns:w="w"><w:p><w:pPr><w:rPr><w:del/></w:rPr></w:pPr><w:r><w:t>A</w:t></w:r></w:p><w:tbl/></w:body>"#;
+    let o2 = String::from_utf8(super::office::merge_deleted_marks(tbl.as_bytes()).unwrap()).unwrap();
+    assert!(o2.contains("</w:p><w:tbl/>"), "{o2}");
+}
+
+#[test]
 fn excel_hidden_sheets_go() {
     let d = TestDir::new("clean-xlsx");
     let src = d.join("Book.xlsx");
