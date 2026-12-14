@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { initTheme } from './theme.js';
+import { centred, describe, foundNote, kindOf, nudge, summary } from './boxes.js';
 
 initTheme({ bar: true });
 
@@ -320,26 +321,48 @@ function clean() {
   const notesRow = h('label', { class: 'row', hidden: '' }, notesBox, ' ', notesText);
   const keepRow = h('label', { class: 'row', hidden: '' }, keepMarkup, ' Keep drawings, stamps and notes (signatures and filled-in pages are made with them)');
   const coverage = h('div', { class: 'coverage' });
-  const count = h('span', { class: 'value' }, '0 areas');
-  const refresh = () => (count.textContent = `${boxes.length} area${boxes.length === 1 ? '' : 's'}`);
+  const count = h('span', { class: 'value', role: 'status' }, 'no areas');
+  const overview = h('ul', { class: 'overview', 'aria-label': 'Areas to cover, one by one' });
+  const nameOf = (x) => (x.face ? 'Face' : x.label || 'Area added by hand');
+  const fresh = (x) => {
+    x.el.setAttribute('aria-label', describe(nameOf(x), x.b));
+    x.tag.textContent = nameOf(x);
+  };
+  const refresh = () => {
+    count.textContent = summary(boxes);
+    overview.replaceChildren(
+      ...boxes.map((x, i) =>
+        h(
+          'li',
+          {},
+          h('button', { type: 'button', class: 'link', onclick: () => { select(x); x.el.focus(); } }, `${i + 1}. ${nameOf(x)}`),
+          h('button', { type: 'button', class: 'link', 'aria-label': `Remove area ${i + 1}, ${nameOf(x)}`, onclick: () => remove(x) }, 'Remove'),
+        ),
+      ),
+    );
+  };
   const place = (el, b) => Object.assign(el.style, { left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${b[2] * 100}%`, height: `${b[3] * 100}%` });
   const select = (x) => {
     selected = x;
     boxes.forEach((o) => o.el.classList.toggle('picked', o === x));
   };
+  let addButton = null;
   const remove = (x) => {
     x.el.remove();
     boxes.splice(boxes.indexOf(x), 1);
     if (selected === x) selected = null;
     refresh();
+    addButton?.focus();
   };
-  const add = (b, face) => {
-    const el = h('div', { class: 'cover-box', tabindex: '0', role: 'button', 'aria-label': `${face ? 'Face' : 'Area'} to cover. Delete removes it, arrow keys move it.` });
+  const add = (b, face, label = '') => {
+    const el = h('div', { class: 'cover-box', tabindex: '0', role: 'button' });
     const grip = h('span', { class: 'grip', 'aria-hidden': 'true' });
-    el.append(grip);
+    const tag = h('span', { class: 'tag', 'aria-hidden': 'true' });
+    el.append(tag, grip);
     frame.append(el);
-    const x = { b, face, el };
+    const x = { b, face, label, kind: kindOf(label, face), el, tag };
     place(el, b);
+    fresh(x);
     boxes.push(x);
     el.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -352,18 +375,18 @@ function clean() {
         if (resizing) x.b = [from[0], from[1], clamp(from[2] + p[0] - start[0], 0.005, 1 - from[0]), clamp(from[3] + p[1] - start[1], 0.005, 1 - from[1])];
         else x.b = [clamp(from[0] + p[0] - start[0], 0, 1 - from[2]), clamp(from[1] + p[1] - start[1], 0, 1 - from[3]), from[2], from[3]];
         place(el, x.b);
+        fresh(x);
       });
     });
     el.addEventListener('keydown', (e) => {
-      const step = e.shiftKey ? 0.02 : 0.005;
-      const k = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         remove(x);
-      } else if (k) {
+      } else if (e.key.startsWith('Arrow')) {
         e.preventDefault();
-        x.b = [clamp(x.b[0] + k[0], 0, 1 - x.b[2]), clamp(x.b[1] + k[1], 0, 1 - x.b[3]), x.b[2], x.b[3]];
+        x.b = nudge(x.b, e.key, { shift: e.shiftKey, resize: e.altKey });
         place(el, x.b);
+        fresh(x);
       }
     });
     refresh();
@@ -410,15 +433,13 @@ function clean() {
       const items = (a) => h('ul', {}, ...(a || []).map((x) => h('li', {}, x)));
       coverage.replaceChildren(h('p', { class: 'hint' }, 'Looked into:'), items(s.report.looked), h('p', { class: 'hint' }, 'Not looked into:'), items(s.report.not_looked));
       (s.private || []).forEach((p) => {
-        const x = add(p.rect, false);
-        x.el.title = p.label;
-        x.el.setAttribute('aria-label', `${p.label}, to cover. Delete removes it, arrow keys move it.`);
+        add(p.rect, false, p.label);
       });
-      if (s.text_note) textNote.textContent = s.text_note;
       if (s.faces) {
         s.faces.forEach((b) => add(b, true));
         faceNote.textContent = s.faces.length ? `${s.faces.length} face${s.faces.length === 1 ? '' : 's'} found. Check every box: Rotae can miss faces and can box things that are not faces.` : 'No faces found. Rotae can miss faces; look at the picture yourself.';
       } else if (s.faces_note) faceNote.textContent = s.faces_note;
+      textNote.textContent = [s.text_note, foundNote(boxes, !!s.faces || (s.private || []).length > 0)].filter(Boolean).join(' ');
     })
     .catch((e) => {
       list.replaceChildren(h('li', {}, String(e)));
@@ -433,7 +454,7 @@ function clean() {
     credsRow,
     keepRow,
     notesRow,
-    ...(frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area. Click one to select it: Delete removes it, arrow keys move it, the corner resizes it.'), h('label', {}, 'Faces: ', style)) ] : []),
+    ...(frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area, or press the button. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, h('label', {}, 'Faces: ', style)) ] : []),
   );
   return () => ({
     action: {

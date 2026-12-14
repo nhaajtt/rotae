@@ -339,6 +339,20 @@ export const flows = [
       // remove the first box from the keyboard
       await p.eval(`(() => { const b = document.querySelector('.cover-box'); b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })); })()`);
       assert.equal(await p.eval(`document.querySelectorAll('.cover-box').length`), 1);
+      // each box says what it is, the overview lists them, a box can be added and resized from the keyboard
+      assert.match(await p.eval(`document.querySelector('.cover-box').getAttribute('aria-label')`), /percent from the left.*Alt with arrow keys resizes/);
+      assert.equal(await p.eval(`document.querySelectorAll('.overview li').length`), 1);
+      assert.match(await p.eval(`document.querySelector('[role=status].value').textContent`), /^1 /);
+      await p.click('.group button:not(.link)');
+      assert.equal(await p.eval(`document.querySelectorAll('.cover-box').length`), 2);
+      assert.match(await p.eval(`document.querySelector('.overview').textContent`), /Area added by hand/);
+      await p.eval(`(() => { const b = document.activeElement; b.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, shiftKey: true, bubbles: true })); })()`);
+      assert.match(await p.eval(`document.activeElement.getAttribute('aria-label')`), /Area added by hand, 35 percent from the left, 40 percent from the top, 32 by 20 percent/);
+      await p.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
+      assert.equal(await p.eval(`document.querySelectorAll('.cover-box').length`), 1);
+      const note = await p.eval(`document.querySelector('.group [role=status]:not(.value)').textContent`);
+      assert.match(note, /look through the whole picture yourself/);
+      assert.doesNotMatch(note, /\b(safe|all|everything)\b/i);
       await p.eval(`document.querySelector('select').value = 'mosaic'`);
       await p.click('#creds');
       assert.equal(await p.eval(`document.getElementById('removenotes').closest('label').hidden`), false, 'notes can be removed when the file has them');

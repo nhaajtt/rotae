@@ -370,3 +370,39 @@ input[type='color']::-webkit-color-swatch {
   cursor: crosshair;
   touch-action: none;
 }
+.cover-box .tag {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  max-width: 14em;
+  padding: 1px 6px;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+.overview {
+  max-height: 11em;
+  padding: 0;
+  margin: 8px 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.overview li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+.overview .link {
+  padding: 2px 4px;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
