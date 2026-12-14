@@ -275,7 +275,7 @@ pub fn queue(app: &AppHandle, paths: Vec<PathBuf>, action: Action, title: String
 }
 
 /// An editor window only saves its own edits; it never needs to run anything else (a shell
-/// command, shredding, a request to Claude), so it can't ask for them either.
+/// command, shredding), so it can't ask for them either.
 fn allowed_from(label: &str, action: &Action) -> bool {
     !label.starts_with("editor-")
         || matches!(action, Action::Crop { .. } | Action::AddBg { .. } | Action::Redact { .. } | Action::Trim { .. } | Action::Pages { .. } | Action::Stamp { .. })
@@ -326,6 +326,26 @@ mod tests {
         let s = super::redact(r#"Protect { password: "Secr\"et-1" } and Decrypt { password: "abc" } Stamp { page: 0, png: "data:image/png;base64,iVBORw0K" }"#);
         assert!(!s.contains("Secr") && !s.contains("abc") && !s.contains("iVBOR"), "{s}");
         assert_eq!(s.matches("•••").count(), 3);
+    }
+
+    /// What 1.4.1 left in history.json: every record is still there after the upgrade, including the one
+    /// of a removed action (it can be read, it just cannot be retried).
+    #[test]
+    fn history_written_by_1_4_1_loads_whole() {
+        let d = std::env::temp_dir().join(format!("rotae-test-upgrade-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("history.json");
+        let old = r#"[
+          {"id":3,"time":1797000000,"title":"Compressing","files":["C:\\a.png"],"state":"done","outputs":["C:\\a (Compressed).png"],"error":null,"note":null,"action":{"op":"compress","level":"medium"}},
+          {"id":2,"time":1796990000,"title":"Summarizing","files":["C:\\a.txt"],"state":"done","outputs":[],"error":null,"note":"cloud","action":{"op":"ask_claude","mode":"summarize"}},
+          {"id":1,"time":1796980000,"title":"Shredding","files":["C:\\old.bin"],"state":"failed","outputs":[],"error":"in use","note":null,"action":null,"field_from_the_future":1}
+        ]"#;
+        std::fs::write(&p, old).unwrap();
+        let list = super::load_history(&p);
+        assert_eq!(list.iter().map(|r| r.id).collect::<Vec<_>>(), [3, 2, 1]);
+        assert_eq!(list[0].action.as_ref().unwrap()["op"], "compress");
+        assert!(p.exists() && !d.join("history.broken.json").exists(), "nothing moved aside");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -18,7 +18,6 @@ pub struct Settings {
     pub watches: Vec<Watch>,
     /// Ctrl+Space previews the file selected in Explorer
     pub peek: bool,
-    pub anthropic_key: String,
     pub r2_account: String,
     pub r2_key: String,
     pub r2_secret: String,
@@ -65,7 +64,6 @@ impl Settings {
             vt_key: String::new(),
             watches: Vec::new(),
             peek: true,
-            anthropic_key: String::new(),
             r2_account: String::new(),
             r2_key: String::new(),
             r2_secret: String::new(),
@@ -80,8 +78,8 @@ impl Settings {
     }
 
     /// The API keys and secrets, so they can be sealed on disk.
-    fn secrets(&mut self) -> [&mut String; 4] {
-        [&mut self.vt_key, &mut self.anthropic_key, &mut self.r2_key, &mut self.r2_secret]
+    fn secrets(&mut self) -> [&mut String; 3] {
+        [&mut self.vt_key, &mut self.r2_key, &mut self.r2_secret]
     }
 }
 
@@ -120,6 +118,9 @@ mod seal {
         }
         run(s.as_bytes(), true).map(|v| format!("dpapi:{}", base64::engine::general_purpose::STANDARD.encode(v)))
     }
+
+    /// A sealed value that is no longer wanted: nothing is kept outside the settings file.
+    pub fn forget(_sealed: &str) {}
 
     /// None when the value was sealed by another Windows account or PC.
     pub fn unlock(s: &str) -> Option<String> {
@@ -188,6 +189,13 @@ mod seal {
         let v = if stored { format!("secret:{id}") } else { s.to_string() };
         done.get_or_insert_with(HashMap::new).insert(s.to_string(), v.clone());
         Some(v)
+    }
+
+    /// Removes a value from the keyring (a key that Rotae no longer uses).
+    pub fn forget(sealed: &str) {
+        if let Some(id) = sealed.strip_prefix("secret:") {
+            let _ = secret_tool(&["clear", "application", "rotae", "key", id], None);
+        }
     }
 
     /// None when the keyring doesn't have it (another account or PC, or the keyring is locked).
@@ -275,6 +283,7 @@ pub fn load(app: &AppHandle) -> Settings {
     };
     match serde_json::from_str::<Settings>(&text) {
         Ok(mut s) => {
+            forget_removed(&text, &mut s);
             for v in s.secrets() {
                 match seal::unlock(v) {
                     Some(open) => *v = open,
@@ -290,6 +299,19 @@ pub fn load(app: &AppHandle) -> Settings {
             Settings::default()
         }
     }
+}
+
+/// What 1.4.1 kept and this version no longer has: the Claude API key (Translate and Summarize sent
+/// text to a cloud service and are gone) and any folder watch that ran them. The key is dropped from
+/// the saved file (the next save leaves it out) and from the desktop keyring where it was kept there.
+fn forget_removed(text: &str, s: &mut Settings) {
+    if let Some(old) = serde_json::from_str::<serde_json::Value>(text).ok().and_then(|v| v.get("anthropic_key").and_then(|k| k.as_str().map(String::from))) {
+        if !old.is_empty() {
+            seal::forget(&old);
+            crate::log("settings: the saved Claude API key was removed (Translate and Summarize are gone)");
+        }
+    }
+    s.watches.retain(|w| w.action.get("op").and_then(|o| o.as_str()) != Some("ask_claude"));
 }
 
 static CURRENT: Mutex<Option<Settings>> = Mutex::new(None);
@@ -404,5 +426,52 @@ mod tests {
         // a key sealed elsewhere is kept as it was, not wiped
         assert_eq!(super::seal::unlock("dpapi:AAAA"), None);
         assert_eq!(super::seal::lock("dpapi:AAAA").as_deref(), Some("dpapi:AAAA"));
+    }
+}
+
+#[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+
+    /// What 1.4.1 wrote, with the fields that came and went since: nothing may be lost or break.
+    const V1_4_1: &str = r#"{
+        "enabled": true, "explorer_only": false, "theme": "dark", "vt_key": "", "peek": false,
+        "anthropic_key": "old-key", "language": "vi", "some_field_from_the_future": [1, 2],
+        "watches": [
+          {"folder": "C:\\in", "exts": ["png"], "title": "Shrink", "action": {"op": "compress", "level": "medium"}},
+          {"folder": "C:\\in", "exts": [], "title": "Ask", "action": {"op": "ask_claude", "mode": "summarize"}}
+        ]
+    }"#;
+
+    #[test]
+    fn settings_from_1_4_1_load_and_the_removed_cloud_action_goes() {
+        let mut s: Settings = serde_json::from_str(V1_4_1).expect("old settings must still parse");
+        forget_removed(V1_4_1, &mut s);
+        assert_eq!(s.theme, "dark");
+        assert!(!s.explorer_only, "a choice the user made is kept");
+        assert!(!s.peek);
+        assert_eq!(s.watches.len(), 1, "the watch that sent text to a cloud service is dropped, the other stays");
+        assert_eq!(s.watches[0].action["op"], "compress");
+        let saved = serde_json::to_string(&s).unwrap();
+        assert!(!saved.contains("anthropic_key") && !saved.contains("old-key"), "the key is not written back");
+    }
+
+    #[test]
+    fn damaged_settings_never_panic() {
+        let mut x: u64 = 0x2545_F491_4F6C_DD1D;
+        for _ in 0..2000 {
+            let mut b = V1_4_1.as_bytes().to_vec();
+            for _ in 0..1 + (x % 6) {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                let i = (x % b.len() as u64) as usize;
+                b[i] = x as u8;
+            }
+            let text = String::from_utf8_lossy(&b).into_owned();
+            if let Ok(mut s) = serde_json::from_str::<Settings>(&text) {
+                forget_removed(&text, &mut s);
+            }
+        }
     }
 }

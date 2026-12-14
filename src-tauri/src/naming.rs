@@ -170,7 +170,7 @@ pub fn out_dir(src: &Path, suffix: &str) -> std::io::Result<PathBuf> {
 /// Rotae's scratch folder. On Windows %TEMP% is already private to the user. Elsewhere /tmp is
 /// shared by every account, so the folder is this user's own (mode 0700), and it is only used if
 /// it really is a folder they own and not a symlink someone planted there; otherwise a fresh one
-/// is made. Other users can then neither read job files (passwords for qpdf, Claude requests)
+/// is made. Other users can then neither read job files (passwords for qpdf)
 /// nor swap in links that redirect our writes.
 pub fn temp_root() -> PathBuf {
     #[cfg(not(unix))]

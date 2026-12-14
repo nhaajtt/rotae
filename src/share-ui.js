@@ -74,11 +74,10 @@ settingsSections.push(async (s) => {
     return h('label', { class: 'row' }, h('div', { class: 'what' }, label, hint && h('small', {}, hint)), i);
   };
   return part(
-    'Claude and Cloudflare R2',
+    'Cloudflare R2',
     LINUX
-      ? 'Keys are kept in your desktop keyring when there is one, otherwise in a settings file only you can read. Files are sent only when you pick Translate, Summarize or Upload link.'
-      : 'Keys are stored encrypted for your Windows account. Files are sent only when you pick Translate, Summarize or Upload link.',
-    field('anthropic_key', 'Claude API key', 'For Translate and Summarize on text files.', 'password', 'sk-ant-…'),
+      ? 'Keys are kept in your desktop keyring when there is one, otherwise in a settings file only you can read. A file is sent only when you pick Upload link.'
+      : 'Keys are stored encrypted for your Windows account. A file is sent only when you pick Upload link.',
     field('r2_account', 'R2 account ID', null),
     field('r2_bucket', 'R2 bucket', null),
     field('r2_key', 'R2 access key ID', 'A token limited to this one bucket is enough.', 'password'),

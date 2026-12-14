@@ -1,8 +1,6 @@
 //! Sending files elsewhere, only when the user asks:
 //! - to a phone on the same Wi-Fi (one-time link, LAN address only, expires),
 //! - to the user's own Cloudflare R2 bucket (link copied).
-//!
-//! It also translates or summarises text with the user's own Claude API key.
 
 use crate::{
     engines::security::{curl, curl_secret},
@@ -217,68 +215,4 @@ fn r2(paths: Vec<String>) -> Result<Vec<String>> {
     }
     crate::clipboard::set(&links.join("\r\n"))?;
     Ok(links)
-}
-
-// --- Claude: translate / summarise text files with the user's API key -------------------------
-
-const MODEL: &str = "claude-opus-5-5";
-/// Larger files are refused rather than silently cut.
-const MAX_CHARS: usize = 600_000;
-
-pub fn ask_claude(src: &Path, task: &str, lang: &str) -> Result<PathBuf> {
-    let key = settings::current().anthropic_key;
-    if key.trim().is_empty() {
-        bail!("add your Claude API key in Settings › Online services");
-    }
-    let text = std::fs::read_to_string(src).context("not a text file")?;
-    if text.chars().count() > MAX_CHARS {
-        bail!("the file is too long to send in one go ({} characters, limit {MAX_CHARS})", text.chars().count());
-    }
-    let lang = if lang.trim().is_empty() { "Vietnamese" } else { lang.trim() };
-    let instruction = match task {
-        "translate" => {
-            format!("Translate the document below into {lang}. Keep its formatting (Markdown, line breaks, lists, code) and do not add notes. Reply with the translation only.")
-        }
-        _ => format!("Summarise the document below in {lang}: a one-sentence overview, then the key points as a short bullet list. Reply with the summary only."),
-    };
-    let body = serde_json::json!({
-        "model": MODEL,
-        "max_tokens": 64000,
-        "stream": false,
-        "fallbacks": "default",
-        "messages": [{ "role": "user", "content": format!("{instruction}\n\n<document>\n{text}\n</document>") }],
-    });
-    let req = crate::naming::temp_file("json");
-    std::fs::write(&req, serde_json::to_vec(&body)?)?;
-    let o = curl_secret(
-        quiet(&curl())
-            .args(["-sS", "--max-time", "900", "https://api.anthropic.com/v1/messages", "-H", "content-type: application/json", "-H", "anthropic-version: 2023-06-01"])
-            .args(["-H", "anthropic-beta: server-side-fallback-2026-07-01", "--data-binary"])
-            .arg(format!("@{}", req.display())),
-        &format!("header = \"x-api-key: {}\"", key.trim()),
-    );
-    let _ = std::fs::remove_file(&req);
-    let v: serde_json::Value = serde_json::from_slice(&o?.stdout).context("no answer from the Claude API")?;
-    if let Some(e) = v["error"]["message"].as_str() {
-        bail!("Claude API: {e}");
-    }
-    if v["stop_reason"] == "refusal" {
-        bail!("Claude declined this document");
-    }
-    let out_text: String =
-        v["content"].as_array().map(|a| a.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("")).unwrap_or_default();
-    if out_text.trim().is_empty() {
-        bail!("the answer was empty");
-    }
-    // the language ends up in the file name: letters, digits, spaces and dashes only
-    let safe_lang: String = lang.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-')).take(40).collect();
-    let suffix = match task {
-        "translate" if !safe_lang.trim().is_empty() => safe_lang.trim().to_string(),
-        "translate" => "translated".into(),
-        _ => "summary".into(),
-    };
-    let e = crate::naming::ext(src);
-    let out = crate::naming::out_path(src, Some(&suffix), if e.is_empty() { "txt" } else { &e });
-    std::fs::write(&out, out_text)?;
-    Ok(out)
 }

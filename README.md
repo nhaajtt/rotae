@@ -47,11 +47,11 @@ Everything else is one search away under **More**.
 | **Images** (PNG, JPG, WebP, AVIF, HEIC, RAW…) | Convert, compress, resize, rotate, crop, add a background, redact, remove metadata, copy text (OCR), read QR codes, app icons and favicons, colour palette, watermark, trace to SVG, contact sheet, slideshow video, remove background*, blur faces*, upscale 2×/4×* |
 | **Video** | Convert (MP4, MOV, WebM, MKV, GIF…), compress, **fit to a size limit** (8/10/25/50 MB), resize, trim, merge, extract audio, mute, speed, flip, rotate, frames, thumbnail, fix sound, subtitles from speech* |
 | **Audio** | Convert, compress, fit to size, trim, merge, speed, denoise, normalise loudness, transcribe* |
-| **PDF** | To images, compress, split, merge, rearrange/rotate/delete pages, sign, page numbers, watermark, text (with OCR for scans), extract images, password protect/unlock* |
+| **PDF** | To images, compress* (repacks; text stays text), split, merge, rearrange/rotate/delete pages, sign, page numbers, watermark, text (with OCR for scans), extract images, password protect/unlock* |
 | **Documents** | Word/Excel/PowerPoint to PDF, Markdown to Word (uses Microsoft Office or LibreOffice if installed) |
-| **Text & data** | To PDF/HTML, JSON ⇄ YAML ⇄ TOML, XML → JSON, CSV ⇄ JSON, pretty/minify, compare two files, QR code, Base64, translate and summarise (your Claude API key) |
+| **Text & data** | To PDF/HTML, JSON ⇄ YAML ⇄ TOML, XML → JSON, CSV ⇄ JSON, pretty/minify, compare two files, QR code, Base64 |
 | **Programs** (.exe, .dll) | Open in x64dbg/IDA/Ghidra/Binary Ninja/DIE…, PE report with imphash and section entropy, signature check, strings, capa*, FLOSS*, UPX unpack*, Windows Sandbox |
-| **Any file** | Real type check (catches `invoice.pdf.exe`), hashes, VirusTotal lookup by hash, encrypt (age), shred, who is using it, copy path as WSL/URL/Markdown, zip, send to a phone over Wi-Fi, upload to your Cloudflare R2 |
+| **Any file** | Real type check (catches `invoice.pdf.exe`), hashes, VirusTotal lookup by hash, encrypt (age), shred (overwrites in place: copies kept by an SSD, a sync service or a backup are out of its reach), who is using it, copy path as WSL/URL/Markdown, zip, send to a phone over Wi-Fi, upload to your Cloudflare R2 |
 
 \* Add-ons, downloaded from their official releases and checked: the install command brings them all; after the .exe alone, get them in Settings › Add-ons.
 
@@ -63,6 +63,7 @@ Everything else is one search away under **More**.
 - **Your own commands.** Run any command line on the file, with `{file}`, `{stem}`, `{ext}` filled in.
 - **Shelf.** Collect files from different folders, drag them all out together.
 - **Quick look.** <kbd>Ctrl</kbd>+<kbd>Space</kbd> in Explorer previews images, video, PDFs and text.
+- **No dragging.** <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> in Explorer opens a searchable list of every action for the selected files.
 - **Undo** from the notification, **drag the result** straight into a chat or email.
 - **Right-click menu** entry, batch rename, paste files or screenshots with <kbd>Ctrl</kbd>+<kbd>V</kbd>.
 - English and Vietnamese, light and dark.
@@ -75,7 +76,6 @@ Rotae works offline. Nothing is uploaded unless you choose an action that says s
 |---|---|
 | GitHub / Hugging Face | Only by the install command, or when you press *Download* on an add-on |
 | VirusTotal | *VirusTotal* sends the file's SHA-256, never the file |
-| Claude API | *Translate* / *Summarize* send that text file with your own key |
 | Your Cloudflare R2 bucket | *Upload link* |
 | Devices on your Wi-Fi | *To phone* serves one file at a secret link for 10 minutes, on your local network only |
 
@@ -204,7 +204,7 @@ npm run tauri build -- --bundles deb,rpm,appimage
 ```
 src/                 web UI: wheel (overlay), hub, toast, shelf, preview, editors
 src-tauri/src/
-  win.rs             mouse + keyboard hooks (Shift-drag, number keys, Ctrl+Space)
+  win.rs             mouse + keyboard hooks (Shift-drag, number keys, Ctrl+Space, Ctrl+Shift+Space)
   explorer.rs        reads the files being dragged from Explorer (COM)
   windows.rs         windows: wheel, hub, toast, shelf, preview, editors
   jobs.rs            job queue
@@ -215,7 +215,7 @@ src-tauri/src/
   x11drag.rs         Linux: Shift while dragging opens the wheel (X11)
   engines/pentest.rs Pentest user mode: tool manifest, bubblewrap sandbox
   engines/recon.rs   engagement scope, findings, report
-  share.rs           Wi-Fi sharing, R2 upload, Claude
+  share.rs           Wi-Fi sharing, R2 upload
 tests/unit/          front-end unit tests and their golden files
 tests/ui/            window flow tests (headless Chrome, fake Tauri backend in mock-tauri.js)
 scripts/check.mjs    npm run check

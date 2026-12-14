@@ -3,6 +3,8 @@ pub mod ai;
 pub mod dev;
 pub mod docx;
 pub mod files;
+#[cfg(test)]
+mod fuzz;
 pub mod image;
 pub mod imagex;
 pub mod magic;
@@ -191,12 +193,6 @@ pub enum Action {
     Custom {
         command: String,
     },
-    /// translate | summarize, with the user's Claude API key
-    AskClaude {
-        task: String,
-        #[serde(default)]
-        lang: String,
-    },
     /// a tool from the pentest manifest, sandboxed (Pentest user mode)
     Pentest {
         tool: String,
@@ -247,9 +243,6 @@ pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec
     }
     if let Action::Chain { steps } = action {
         return chain(paths, steps, progress);
-    }
-    if let Action::AskClaude { task, lang } = action {
-        return crate::share::ask_claude(&paths[0], task, lang).map(|p| vec![p]);
     }
     if pentest::handles(action) {
         return pentest::run(paths, action, progress);

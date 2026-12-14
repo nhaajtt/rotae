@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- The wheel no longer sticks. Rotae now learns what you drag from the drag itself (the wheel's window is a drop target), instead of asking Explorer afterwards, and the wheel closes by itself, whatever happens: when you let go, press Escape, leave it for a while, when no file is being dragged, after 45 seconds at most, or when the system says the button is up even though the mouse hook did not hear it. Number keys 1-8 are given back to the other programs the moment the wheel closes. The mouse hook is checked every second and installed again if Windows silently dropped it.
+- A drop on the wheel never moves, copies or deletes the dragged files by itself.
+- "Only Explorer" in the tray now really decides: switch it off and a Shift + drag of files from any program opens the wheel.
+- Translate and Summarize are removed: they sent your text to a cloud service, which does not fit "everything runs on your PC". The saved Claude API key is deleted from the settings file (and from the desktop keyring on Linux) the first time this version starts; folder watches that ran them are dropped. Local translation is planned.
+- Unpacking an archive is stopped, and what it wrote removed, when it would grow past 200 times its own size (between 1 and 64 GB) or hold more than 200,000 files.
+- FFmpeg comes from a fixed release (9.1) with its SHA-256 written in the program, like the other add-ons, instead of "the latest build" with a checksum from the same place.
+- Ctrl+Space (Quick look) is taken only when the file list itself has the keyboard in Explorer or on the desktop; in the rename box, the address bar, the search box or any dialog the key goes through to the program.
+- Ctrl+Shift+Space in File Explorer opens the list of everything Rotae can do with the selected files, searchable, with no dragging. Every action in it can be reached with the keyboard and has a name a screen reader reads.
+- The wheel is tidier: Hash and Copy path became one Copy wedge; for video, Compress, Resize and Fit size became one Make smaller wedge; Real type and Signature became one Check wedge. Flip, Base64, Colours, Contact sheet, To SVG and Strings only appear under More. What you pinned, hid and used in 1.4.1 moves to the merged wedges by itself; your recipes and commands are untouched.
+- Compress for PDF now repacks the file (object streams, best compression, unused parts dropped) instead of redrawing every page as a picture: text stays text and the file is never larger. Pictures inside are not shrunk; that is not done yet. It needs the qpdf add-on.
+- Shred says what it can and cannot do: on an SSD, in a synced folder (OneDrive, Dropbox) or with backups, other copies of the file may remain.
+- Screens with different sizes and scales side by side: the wheel opens on the screen the pointer is on (a pointer in the gap between screens counts as the nearest one) and never hangs over onto a screen with another scale. When the picture of the screen behind the wheel comes back black (protected video, HDR), the wheel uses plain glass.
+- Checks: cargo deny (licences, sources, advisories) runs in CI, front-end packages are pinned to exact versions, and a new workflow adds a software bill of materials and a build provenance statement to a release (written, not run yet).
+
 ## 1.4.1
 
 - The add-ons (UPX, qpdf, YARA-X, capa, FLOSS) no longer fail with "no download for this system found". Rotae used to look up each one's newest version on GitHub, which answers only 60 lookups an hour for a whole home; now it knows the exact version and checksum of each.

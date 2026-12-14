@@ -9,7 +9,7 @@ const listeners = (window.__listeners ??= {});
 const SAMPLES = SCN.samples || '/samples';
 const baseSettings = {
   enabled: true, explorer_only: false, peek: true, zone_edge: 'right', reduce_transparency: false,
-  theme: 'light', lang: 'en', anthropic_key: '', r2_account: '', r2_bucket: '', r2_key: '',
+  theme: 'light', lang: 'en', r2_account: '', r2_bucket: '', r2_key: '',
   r2_secret: '', r2_public: '', vt_key: '', yara_rules: '', watches: [], pentest: false, pentest_consented_at: 0,
 };
 let settings = { ...baseSettings, ...(SCN.settings || {}) };
