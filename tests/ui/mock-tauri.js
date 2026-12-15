@@ -47,6 +47,8 @@ const fixtures = {
   share_r2: () => ['https://example.com/a'],
   clean_scan: () => ({ report: { format: 'JPEG', findings: [{ kind: 'location', label: 'GPS position', detail: '10.76660, 106.70000', removable: true }, { kind: 'credentials', label: 'Content Credentials (C2PA)', detail: 'signed', removable: true }, { kind: 'hidden', label: 'Hidden layers', detail: '1 layer', removable: false }, { kind: 'notes', label: 'Speaker notes', detail: '3 slide(s) have notes; they stay unless you choose to remove them', removable: true }] }, faces: [[0.2, 0.2, 0.2, 0.3], [0.6, 0.5, 0.2, 0.3]], faces_note: null, picture: true }),
   ui_log: () => null,
+  // a covered word stands once more, on the second page, until a box lies there too
+  clean_elsewhere: ({ pages }) => (pages.some((p) => p.page === 1) ? [] : [{ page: 1, rects: [[0.1, 0.2, 0.15, 0.02]] }]),
   run_action: () => null, open_editor: () => null, open_with: () => null, shelf_add: () => null, open_hub: () => null,
   overlay_hide: () => null,
   pdf_thumbs: ({ only }) => {

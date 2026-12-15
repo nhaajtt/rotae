@@ -97,8 +97,8 @@ function slider(label, min, max, value, unit, onInput) {
 }
 
 /** Loads the image and keeps a frame sized to fit the stage. */
-function imageFrame(onFit) {
-  const img = h('img', { src: convertFileSrc(path), alt: '' });
+function imageFrame(onFit, empty) {
+  const img = h('img', { ...(empty ? {} : { src: convertFileSrc(path) }), alt: '' });
   const frame = h('div', { class: 'frame checker' }, img);
   stage.append(frame);
   const fit = () => {
@@ -303,11 +303,13 @@ const PICTURES = ['jpg', 'jpeg', 'png', 'webp'];
 /** What the file gives away, the faces found, and every box the person can correct before saving. */
 function clean() {
   const isPicture = PICTURES.includes(path.split('.').pop().toLowerCase());
+  const isPdf = /\.pdf$/i.test(path);
   let img = null;
   let frame = null;
-  if (isPicture) ({ img, frame } = imageFrame());
+  if (isPicture || isPdf) ({ img, frame } = imageFrame(null, isPdf));
   else stage.append(h('p', { class: 'hint' }, 'Nothing to preview: the details below are read from the file itself.'));
-  const boxes = []; // { b: [x, y, w, h], face: bool, el }
+  const boxes = []; // { b: [x, y, w, h], face: bool, el, page }
+  let page = 0; // the page of a PDF that is shown
   let selected = null;
   const list = h('ul', { class: 'findings', 'aria-label': 'What this file gives away' }, h('li', {}, 'Looking…'));
   const faceNote = h('p', {});
@@ -323,7 +325,7 @@ function clean() {
   const coverage = h('div', { class: 'coverage' });
   const count = h('span', { class: 'value', role: 'status' }, 'no areas');
   const overview = h('ul', { class: 'overview', 'aria-label': 'Areas to cover, one by one' });
-  const nameOf = (x) => (x.face ? 'Face' : x.label || 'Area added by hand');
+  const nameOf = (x) => (x.face ? 'Face' : x.label || 'Area added by hand') + (isPdf ? ` on page ${x.page + 1}` : '');
   const fresh = (x) => {
     x.el.setAttribute('aria-label', describe(nameOf(x), x.b));
     x.tag.textContent = nameOf(x);
@@ -335,11 +337,12 @@ function clean() {
         h(
           'li',
           {},
-          h('button', { type: 'button', class: 'link', onclick: () => { select(x); x.el.focus(); } }, `${i + 1}. ${nameOf(x)}`),
+          h('button', { type: 'button', class: 'link', onclick: () => { if (isPdf) showPage(x.page); select(x); x.el.focus(); } }, `${i + 1}. ${nameOf(x)}`),
           h('button', { type: 'button', class: 'link', 'aria-label': `Remove area ${i + 1}, ${nameOf(x)}`, onclick: () => remove(x) }, 'Remove'),
         ),
       ),
     );
+    if (isPdf) askElsewhere();
   };
   const place = (el, b) => Object.assign(el.style, { left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${b[2] * 100}%`, height: `${b[3] * 100}%` });
   const select = (x) => {
@@ -354,13 +357,14 @@ function clean() {
     refresh();
     addButton?.focus();
   };
-  const add = (b, face, label = '') => {
+  const add = (b, face, label = '', on = page) => {
     const el = h('div', { class: 'cover-box', tabindex: '0', role: 'button' });
     const grip = h('span', { class: 'grip', 'aria-hidden': 'true' });
     const tag = h('span', { class: 'tag', 'aria-hidden': 'true' });
     el.append(tag, grip);
     frame.append(el);
-    const x = { b, face, label, kind: kindOf(label, face), el, tag };
+    const x = { b, face, label, kind: kindOf(label, face), el, tag, page: on };
+    el.hidden = isPdf && on !== page;
     place(el, b);
     fresh(x);
     boxes.push(x);
@@ -376,7 +380,7 @@ function clean() {
         else x.b = [clamp(from[0] + p[0] - start[0], 0, 1 - from[2]), clamp(from[1] + p[1] - start[1], 0, 1 - from[3]), from[2], from[3]];
         place(el, x.b);
         fresh(x);
-      });
+      }, () => isPdf && askElsewhere());
     });
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -387,6 +391,7 @@ function clean() {
         x.b = nudge(x.b, e.key, { shift: e.shiftKey, resize: e.altKey });
         place(el, x.b);
         fresh(x);
+        if (isPdf) askElsewhere();
       }
     });
     refresh();
@@ -410,9 +415,54 @@ function clean() {
         }
       }, (ev) => {
         if (x && (ev?.type === 'pointercancel' || b[2] < 0.005 || b[3] < 0.005)) remove(x);
+        else if (x && isPdf) askElsewhere();
       });
     });
   }
+  // PDF: one page at a time, the switch for whole lines, and the other places where a covered word stands
+  const pageSel = h('select', { 'aria-label': 'Page', onchange: (e) => showPage(+e.target.value) });
+  const whole = h('input', { type: 'checkbox', id: 'wholelines' });
+  const more = h('div', { role: 'status' });
+  const onPages = (list_) => list_.reduce((all, x) => {
+    const at = all.find((p) => p.page === x.page);
+    if (at) at.rects.push(x.b);
+    else all.push({ page: x.page, rects: [x.b] });
+    return all;
+  }, []);
+  let shown = [];
+  async function showPage(i) {
+    page = i;
+    pageSel.value = String(i);
+    boxes.forEach((x) => (x.el.hidden = x.page !== i));
+    if (!shown[i]) shown[i] = (await invoke('pdf_thumbs', { path, width: 800, only: i }).catch(() => []))[i] || '';
+    if (page === i && shown[i]) img.src = shown[i];
+  }
+  let asking = 0;
+  function askElsewhere() {
+    const turn = ++asking;
+    setTimeout(async () => {
+      if (turn !== asking) return;
+      const places = boxes.length ? await invoke('clean_elsewhere', { path, pages: onPages(boxes) }).catch(() => []) : [];
+      if (turn !== asking) return;
+      const n = places.reduce((s, p) => s + p.rects.length, 0);
+      more.replaceChildren(
+        ...(n
+          ? [
+              h('p', {}, n === 1 ? 'A covered word stands at 1 other place without a box.' : `Covered words stand at ${n} other places without a box.`),
+              h('p', { translate: 'no' }, places.map((p) => `${pageSel.options[p.page]?.textContent || p.page + 1}: ${p.rects.length}`).join(', ')),
+              h('button', { type: 'button', onclick: () => places.forEach((p) => p.rects.forEach((b) => add(b, false, '', p.page))) }, 'Cover them too'),
+            ]
+          : []),
+      );
+    }, 300);
+  }
+  if (isPdf)
+    thumbs(800, 0).then((l) => {
+      shown = l;
+      l.forEach((_, i) => pageSel.append(h('option', { value: i }, `Page ${i + 1}`)));
+      if (l[0]) img.src = l[0];
+      else if (!blocked) block('This PDF has no pages.');
+    });
   const rows = (findings) => {
     list.replaceChildren(
       ...(findings.length
@@ -432,6 +482,8 @@ function clean() {
       if (marks.length) keepRow.append(` (${marks.map((m) => m.detail.split(' ')[0]).join(' + ')} on the pages)`);
       const items = (a) => h('ul', {}, ...(a || []).map((x) => h('li', {}, x)));
       coverage.replaceChildren(h('p', { class: 'hint' }, 'Looked into:'), items(s.report.looked), h('p', { class: 'hint' }, 'Not looked into:'), items(s.report.not_looked));
+      // areas are found in pictures only; on the pages of a PDF the person draws them
+      if (isPdf) return;
       (s.private || []).forEach((p) => {
         add(p.rect, false, p.label);
       });
@@ -454,7 +506,12 @@ function clean() {
     credsRow,
     keepRow,
     notesRow,
-    ...(frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area, or press the button. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, h('label', {}, 'Faces: ', style)) ] : []),
+    ...(isPdf
+      ? [
+          group('Areas to cover', pageSel, count, h('p', {}, 'Drag on the page over what to cover, or press the button. What is under an area is taken out of the copy. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, more),
+          group('Length', h('label', { class: 'row' }, whole, ' Cover whole lines'), h('p', {}, 'Choose this when somebody could guess from a short list of names. Otherwise the length of a covered word can still be estimated.')),
+        ]
+      : frame ? [group('Areas to cover', count, faceNote, textNote, h('p', {}, 'Drag on the picture to add an area, or press the button. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.'), (addButton = h('button', { type: 'button', onclick: () => { const x = add(centred(), false); select(x); x.el.focus(); } }, 'Add an area')), overview, h('label', {}, 'Faces: ', style)) ] : []),
   );
   return () => ({
     action: {
@@ -462,7 +519,8 @@ function clean() {
       remove_credentials: credits.checked,
       keep_markup: keepMarkup.checked,
       remove_notes: notesBox.checked && !notesRow.hidden,
-      boxes: boxes.map((x) => ({ rect: x.b, style: x.face ? style.value : 'fill' })),
+      boxes: isPdf ? [] : boxes.map((x) => ({ rect: x.b, style: x.face ? style.value : 'fill' })),
+      ...(isPdf && boxes.length ? { pages: onPages(boxes), whole_lines: whole.checked } : {}),
     },
     title: 'Cleaning',
   });

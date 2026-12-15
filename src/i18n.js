@@ -353,6 +353,10 @@ const VI = {
   'Start Rotae as your normal user (not with sudo), then try again.': 'Mở Rotae bằng tài khoản thường (không dùng sudo) rồi thử lại.',
   'The browser that turns text into PDF stopped without making one.': 'Trình duyệt dùng để chuyển chữ sang PDF đã dừng mà không tạo được file.',
   'Open the browser once to finish its setup, then try again.': 'Mở trình duyệt một lần để hoàn tất thiết lập rồi thử lại.',
+  'Areas to cover': 'Vùng cần che', 'Add an area': 'Thêm vùng', 'Cover whole lines': 'Che cả dòng', 'Cover them too': 'Che luôn các chỗ đó',
+  'Choose this when somebody could guess from a short list of names. Otherwise the length of a covered word can still be estimated.': 'Chọn mục này khi có người có thể đoán từ một danh sách tên ngắn. Nếu không, vẫn có thể ước lượng được độ dài của chữ đã che.',
+  'Drag on the page over what to cover, or press the button. What is under an area is taken out of the copy. Click one to select it: Delete removes it, arrow keys move it, Alt with arrow keys or the corner resizes it.': 'Kéo trên trang để che, hoặc bấm nút. Phần nằm dưới vùng che bị lấy ra khỏi bản sao. Bấm vào một vùng để chọn: Delete để xoá, phím mũi tên để di chuyển, Alt cùng phím mũi tên hoặc kéo góc để đổi cỡ.',
+  'A covered word stands at 1 other place without a box.': 'Một chữ đã che còn nằm ở 1 chỗ khác chưa che.',
 };
 
 // Titles with numbers or names in them.
@@ -375,6 +379,7 @@ const RULES = [
   [/^used (\d+)×$/, 'đã dùng $1 lần'], [/^(\d+) files$/, '$1 file'], [/^every (\d+)s$/, 'mỗi $1 giây'], [/^(\d+)s each$/, '$1 giây/ảnh'],
   [/^(\d+) pages?$/, '$1 trang'], [/^(\d+) areas?$/, '$1 vùng'], [/^(.+) kept of (.+)$/, 'giữ $1/$2'],
   [/^Version (.+)$/, 'Phiên bản $1'], [/^Installing (.+)…$/, 'Đang cài $1…'], [/^(\d+) items$/, '$1 mục'], [/^Page (\d+)$/, 'Trang $1'],
+  [/^Covered words stand at (\d+) other places without a box\.$/, 'Các chữ đã che còn nằm ở $1 chỗ khác chưa che.'],
 ];
 
 let on = false;

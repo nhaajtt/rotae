@@ -370,6 +370,46 @@ export const flows = [
     },
   },
   {
+    name: 'editor: Clean covers areas on the pages of a PDF, also where the word stands again, and whole lines when asked',
+    path: `/editor.html?path=${encodeURIComponent(pdf)}&tool=clean`,
+    size: [1000, 720],
+    async run(p, assert) {
+      const pick = `document.querySelector('select[aria-label=Page]')`;
+      await p.waitFor(`${pick}?.options.length >= 3 && document.querySelector('#stage img').naturalWidth > 0`);
+      await p.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Add an area').click()`);
+      assert.equal(await p.eval(`document.querySelectorAll('.cover-box:not([hidden])').length`), 1);
+      await p.waitFor(`document.body.textContent.includes('A covered word stands at 1 other place without a box.')`);
+      await p.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Cover them too').click()`);
+      await p.waitFor(`!document.body.textContent.includes('A covered word stands')`);
+      // the box on the second page is listed but not drawn on the first
+      assert.equal(await p.eval(`document.querySelectorAll('.cover-box').length`), 2);
+      assert.equal(await p.eval(`document.querySelectorAll('.cover-box:not([hidden])').length`), 1);
+      assert.match(await p.eval(`document.querySelector('.overview').textContent`), /on page 1.*on page 2/);
+      await p.eval(`${pick}.value = '1', ${pick}.dispatchEvent(new Event('change'))`);
+      assert.deepEqual(await p.eval(`[...document.querySelectorAll('.cover-box')].map((b) => b.hidden)`), [true, false]);
+      assert.match(await p.eval(`document.body.textContent`), /Choose this when somebody could guess from a short list of names\. Otherwise the length of a covered word can still be estimated\./);
+      assert.equal(await p.eval(`document.getElementById('wholelines').checked`), false);
+      await p.click('#wholelines');
+      await p.click('#save');
+      await p.waitFor(`window.__calls.some(c => c[0] === 'run_action')`);
+      const a = (await p.calls('run_action'))[0][1].action;
+      assert.equal(a.op, 'clean');
+      assert.deepEqual(a.boxes, []);
+      assert.deepEqual(a.pages, [{ page: 0, rects: [[0.35, 0.4, 0.3, 0.2]] }, { page: 1, rects: [[0.1, 0.2, 0.15, 0.02]] }]);
+      assert.equal(a.whole_lines, true);
+    },
+  },
+  {
+    name: 'editor: the switch for whole lines is there in Vietnamese',
+    path: `/editor.html?path=${encodeURIComponent(pdf)}&tool=clean`,
+    scn: { settings: { lang: 'vi' } },
+    size: [1000, 720],
+    async run(p, assert) {
+      await p.waitFor(`document.body.textContent.includes('Che cả dòng')`);
+      assert.match(await p.eval(`document.body.textContent`), /Nếu không, vẫn có thể ước lượng được độ dài của chữ đã che\./);
+    },
+  },
+  {
     name: 'editor: page order saves a pages job',
     path: `/editor.html?path=${encodeURIComponent(pdf)}&tool=pages`,
     size: [900, 680],
@@ -400,6 +440,7 @@ export const flows = [
     ['quick look', `/peek.html?path=${encodeURIComponent('C:\\samples\\data.json')}`],
     ['the picture editor', `/editor.html?path=${encodeURIComponent(png)}&tool=crop`],
     ['the Clean window', `/editor.html?path=${encodeURIComponent(png)}&tool=clean`],
+    ['the Clean window of a PDF', `/editor.html?path=${encodeURIComponent(pdf)}&tool=clean`],
     ['the PDF page editor', `/editor.html?path=${encodeURIComponent(pdf)}&tool=pages`],
   ].map(([what, path]) => ({
     name: `axe: ${what} has no serious accessibility problems`,
