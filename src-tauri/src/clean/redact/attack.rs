@@ -1083,7 +1083,6 @@ fn a_font_kind_that_cannot_be_cut_makes_the_page_a_picture() {
 #[test]
 #[ignore]
 fn sheets_of_twelve_pages() {
-    use pdfium_render::prelude::*;
     let Ok(dir) = std::env::var("SHEETS_DIR") else { return };
     type Make = fn(&str) -> Spec;
     let kinds: [(&str, Make, &str); 12] = [
@@ -1100,10 +1099,9 @@ fn sheets_of_twelve_pages() {
         ("form", s_columns_three, "BERGSTROM"),
         ("form", s_twenty_places, "OKAFOR"),
     ];
-    let (cw, ch) = (306u32, 396u32);
-    let mut sheet = [::image::RgbImage::from_pixel(cw * 4, ch * 3, ::image::Rgb([200, 200, 200])), ::image::RgbImage::from_pixel(cw * 4, ch * 3, ::image::Rgb([200, 200, 200]))];
     let mut whole = 0;
-    for (i, (name, f, w)) in kinds.iter().enumerate() {
+    let mut pairs = Vec::new();
+    for (name, f, w) in kinds.iter() {
         let spec = f(w);
         let before = build_spec(&spec);
         let o = redact(&before, &requests(&spec)).unwrap_or_else(|e| panic!("{e}"));
@@ -1113,7 +1111,43 @@ fn sheets_of_twelve_pages() {
                 Kind::Picture { reason } => println!("{name}: picture: {reason}"),
             }
         }
-        for (k, bytes) in [&before, &o.pdf].into_iter().enumerate() {
+        pairs.push((before, o.pdf));
+    }
+    println!("lines covered whole over the twelve pages: {whole}");
+    save_sheets(&pairs, std::path::Path::new(&dir), "");
+}
+
+/// The twelve pages from real programs in the repository (Chrome and LibreOffice, the first name of each), the
+/// originals and the copies: `real-before.png` and `real-after.png` in `SHEETS_DIR`.
+#[test]
+#[ignore]
+fn sheets_of_the_real_pages() {
+    let Ok(dir) = std::env::var("SHEETS_DIR") else { return };
+    engine();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real");
+    let name = std::fs::read_to_string(root.join("names.txt")).unwrap().lines().next().unwrap().to_string();
+    let mut pairs = Vec::new();
+    for prog in ["cr", "lo"] {
+        for page in ["certificate", "columns", "form", "justified", "letter", "table"] {
+            let before = std::fs::read(root.join(prog).join(page).join("00.pdf")).unwrap();
+            let (rects, _) = super::tests::real_boxes(&before, &name);
+            let o = redact(&before, &[Request { page: 0, rects, whole_lines: false }]).unwrap_or_else(|e| panic!("{e}"));
+            if let Kind::Picture { reason } = &o.pages[0].kind {
+                println!("{prog}/{page}: picture: {reason}");
+            }
+            pairs.push((before, o.pdf));
+        }
+    }
+    save_sheets(&pairs, std::path::Path::new(&dir), "real-");
+}
+
+/// Up to twelve pages side by side, four in a row: the originals on one sheet, the copies on the other.
+fn save_sheets(pairs: &[(Vec<u8>, Vec<u8>)], dir: &std::path::Path, prefix: &str) {
+    use pdfium_render::prelude::*;
+    let (cw, ch) = (306u32, 396u32);
+    let mut sheet = [::image::RgbImage::from_pixel(cw * 4, ch * 3, ::image::Rgb([200, 200, 200])), ::image::RgbImage::from_pixel(cw * 4, ch * 3, ::image::Rgb([200, 200, 200]))];
+    for (i, (before, after)) in pairs.iter().enumerate().take(12) {
+        for (k, bytes) in [before, after].into_iter().enumerate() {
             let pdfium = crate::engines::pdf::pdfium().unwrap();
             let d = pdfium.load_pdf_from_byte_slice(bytes, None).unwrap();
             let page = d.pages().get(0).unwrap();
@@ -1127,10 +1161,9 @@ fn sheets_of_twelve_pages() {
             }
         }
     }
-    println!("lines covered whole over the twelve pages: {whole}");
-    std::fs::create_dir_all(&dir).unwrap();
-    sheet[0].save(std::path::Path::new(&dir).join("before.png")).unwrap();
-    sheet[1].save(std::path::Path::new(&dir).join("after.png")).unwrap();
+    std::fs::create_dir_all(dir).unwrap();
+    sheet[0].save(dir.join(format!("{prefix}before.png"))).unwrap();
+    sheet[1].save(dir.join(format!("{prefix}after.png"))).unwrap();
 }
 
 /// With the checks of the tool on (the copy is drawn and compared with the original, the letters on the changed

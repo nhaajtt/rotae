@@ -699,7 +699,7 @@ fn rest_of_page(d: &[u8], rects: &[[f64; 4]]) -> u64 {
 
 /// Where a name stands on page 1 (fractions of the page, top left), and a fingerprint of the lines of the page with
 /// every place of the name marked: two originals with the same line breaks have the same one.
-fn real_boxes(d: &[u8], name: &str) -> (Vec<[f64; 4]>, usize) {
+pub(super) fn real_boxes(d: &[u8], name: &str) -> (Vec<[f64; 4]>, usize) {
     let doc = crate::engines::pdf::pdfium().unwrap().load_pdf_from_byte_slice(d, None).unwrap();
     let page = doc.pages().get(0).unwrap();
     let (pw, ph) = (page.width().value as f64, page.height().value as f64);
