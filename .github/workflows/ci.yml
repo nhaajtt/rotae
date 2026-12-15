@@ -91,7 +91,7 @@ jobs:
       - name: System libraries and the tools the engines call
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev             libarchive-tools ffmpeg tesseract-ocr tesseract-ocr-vie xclip xvfb fonts-dejavu-core
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev             libarchive-tools ffmpeg tesseract-ocr tesseract-ocr-vie xclip xvfb fonts-dejavu-core qpdf
 
       - name: Install
         run: npm ci

@@ -49,6 +49,9 @@ pub fn cache_home() -> &'static Path {
 /// Installs an add-on into the cache folder when it is not there yet.
 pub fn need_add_on(id: &str, file: Option<&str>) {
     cache_home();
+    // tests run side by side: one installs, the others wait for it instead of being told "already downloading"
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let have = crate::engines::addons::tool_path(id).is_some() && file.is_none_or(|f| crate::engines::addons::tool_file(id, f).is_some());
     if !have {
         crate::engines::addons::install_tool(id).unwrap_or_else(|e| panic!("add-on {id} could not be installed for the test: {e}"));

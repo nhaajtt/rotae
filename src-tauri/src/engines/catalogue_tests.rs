@@ -126,6 +126,10 @@ fn external(a: &serde_json::Value, ext: &str) -> Option<&'static str> {
         "convert" if ext == "pdf" && a["to"] != "txt" => Some("PDF to office needs LibreOffice"),
         "convert" if ext == "html" && a["to"] == "pdf" => Some("printing to PDF needs a browser window"),
         "convert" if ext == "md" && a["to"] == "pdf" => Some("printing to PDF needs a browser window"),
+        "convert" if a["to"] == "pdf" && matches!(ext, "txt" | "json" | "csv" | "yaml" | "xml") && std::env::var_os("ROTAE_SKIP_PDF_PRINT").is_some() => {
+            Some("printing text to PDF is switched off on this machine (ROTAE_SKIP_PDF_PRINT)")
+        }
+        "pe_info" if !cfg!(windows) => Some("the sample program of this system is not a Windows program"),
         _ => None,
     }
 }
