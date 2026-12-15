@@ -138,10 +138,11 @@ pub fn cut_sfnt(data: &[u8], keep: &BTreeSet<u16>, renumber: Option<&[u16]>) -> 
         }
         Some(order) => {
             slots.push(Some(0));
-            slots.extend(order.iter().map(|g| Some(*g as usize)).filter(|g| g.is_some_and(|g| g < glyphs && g != 0)));
+            // a glyph that the program does not hold is an empty one
+            slots.extend(order.iter().filter(|g| **g != 0).map(|g| Some(*g as usize).filter(|g| *g < glyphs)));
             let mut i = 1;
             while i < slots.len() {
-                for (_, part) in parts_of(slots[i].unwrap_or(0))? {
+                for (_, part) in slots[i].map_or(Ok(Vec::new()), parts_of)? {
                     if part < glyphs && !slots.contains(&Some(part)) {
                         slots.push(Some(part));
                     }
@@ -529,11 +530,16 @@ fn cut_composite(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) ->
         return Err("a composite font whose program does not match its kind".into());
     }
     let embedded = f2.is_some() || f3.is_some();
-    if embedded && order.contains(&0) {
+    // code 0 is the glyph for what a font does not hold; some old programs write it for a space. It is in every program
+    // and stays number 0
+    let zero = embedded && order.contains(&0);
+    if zero && matches!(dd.get(b"CIDToGIDMap"), Ok(Object::Reference(_))) {
         return Err("a font that shows its glyph number 0".into());
     }
+    let order: Vec<u32> = order.into_iter().filter(|c| !zero || *c != 0).collect();
     // old code -> new code
-    let new_of: BTreeMap<u32, u32> = if embedded { order.iter().enumerate().map(|(i, c)| (*c, i as u32 + 1)).collect() } else { used.iter().map(|c| (*c, *c)).collect() };
+    let new_of: BTreeMap<u32, u32> =
+        if embedded { order.iter().enumerate().map(|(i, c)| (*c, i as u32 + 1)).chain(zero.then_some((0, 0))).collect() } else { used.iter().map(|c| (*c, *c)).collect() };
     let mut bbox = None;
     // without a table to Unicode a reader guesses the letters from the codes, which change here: one is written from
     // the program's own table of codes (the glyph of each new code, and its letter)

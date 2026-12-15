@@ -332,6 +332,21 @@ fn s_tw(w: &str) -> Spec {
     one(vec![twj(&TJ_TOKS, w, 72.0, 700.0, 468.0)], fills(2, 0.0), "")
 }
 
+/// A ragged paragraph in which two other lines by chance end where the line with one of the words ends.
+fn s_chance_end(w: &str) -> Spec {
+    let end = 72.0 + hw("Alpha ", FS) + hw(&words40()[20], FS) + hw(" end", FS);
+    let c: String = [("Mira", 500.0), ("Dana", 480.0)].iter().map(|(t, y)| format!("BT /F1 12 Tf {:.3} {y} Td ({t}) Tj ET\n", end - hw(t, FS))).collect();
+    one(vec![left(Enc(false), &["Alpha", "@", "end"], w, 72.0, 700.0, FS)], fills(0, 0.0), &c)
+}
+
+/// A wide word spacing that a kern behind every space takes back.
+fn s_tw_back(w: &str) -> Spec {
+    let c = format!("BT /F1 12 Tf 33 Tw 72 700 Td [(Paid )2750(to )2750({w} )2750(today)] TJ ET BT 0 Tw ET\n");
+    let mut s = one(vec![], fills(2, 0.0), &c);
+    s.pages[0].1.push(box_at(72.0 + hw("Paid to ", FS), hw(w, FS), 700.0));
+    s
+}
+
 fn s_wbw(w: &str) -> Spec {
     one(vec![wbw(&TJ_TOKS, w, 72.0, 700.0, 468.0)], fills(3, 0.0), "")
 }
@@ -565,6 +580,8 @@ pub(super) fn surroundings() -> Vec<Surr> {
         t("TeX-justified", s_tex),
         t("Tw-justified", s_tw),
         t("Tc-justified", s_tc),
+        t("word spacing taken back by a kern", s_tw_back),
+        t("two other lines end there by chance", s_chance_end),
         t("word by word", s_wbw),
         t("same word in twenty lines", s_twenty_places),
         t("same word twice in one line", s_twice),
@@ -970,6 +987,11 @@ fn seen(name: &str, fault: &'static str) {
     FAULT.with(|f| f.set(""));
     record_to("planted", &line);
     assert!(e.equal < e.fit, "planted fault {fault} in {name}: still {} of {} copies equal", e.equal, e.fit);
+}
+
+#[test]
+fn an_end_shared_by_chance_is_seen() {
+    seen("two other lines end there by chance", "chance_edge");
 }
 
 #[test]

@@ -79,6 +79,7 @@ pub struct Stats {
     pub marked: usize,
     /// What a reader must find on the changed lines: how many letters other than spaces, and where.
     pub expected_in_bands: usize,
+    pub gone_in_bands: usize,
     pub count_bands: Vec<Rect>,
     /// One entry for every line that was covered whole because it could not be laid out, and why.
     pub whole: Vec<String>,
@@ -408,7 +409,13 @@ impl<'a> Walker<'a> {
         self.obj_no = 0;
         self.clip_no = 0;
         self.path_no = 0;
-        self.stats = Stats { whole: self.plan.whole.clone(), expected_in_bands: self.plan.expected_in_bands, count_bands: self.plan.count_bands.clone(), ..Stats::default() };
+        self.stats = Stats {
+            whole: self.plan.whole.clone(),
+            expected_in_bands: self.plan.expected_in_bands,
+            gone_in_bands: self.plan.gone_in_bands,
+            count_bands: self.plan.count_bands.clone(),
+            ..Stats::default()
+        };
         self.walk(ops, res, ctm)
     }
 

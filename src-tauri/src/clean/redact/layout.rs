@@ -14,7 +14,7 @@
 //!   centred there); the first and the last item both stand at such places (justified or a full line: the groups stand
 //!   from both sides and the cover fills what is between, which is the width of the line minus the visible text).
 //!   "Other lines" are untouched ones and touched ones with a different covered text: the same covered text twice
-//!   proves nothing. Columns (a gap of an em, or half an em where other lines start) go by themselves; beside a covered text the size of a gap
+//!   proves nothing, and an end is one of a full line only when no line with the same start runs on further. Columns (a gap of an em, or half an em where other lines start) go by themselves; beside a covered text the size of a gap
 //!   follows from the covered text, so there a column begins only where other lines show one (a start or an end of
 //!   at least two of them).
 //! - A covered text that stands alone in its part of the line (a cell) is covered over its column as the other lines
@@ -120,6 +120,8 @@ pub struct Plan {
     /// Where the letters of the changed lines now stand, and how many letters other than spaces stay inside them.
     pub count_bands: Vec<Rect>,
     pub expected_in_bands: usize,
+    /// Letters of these lines that are gone.
+    pub gone_in_bands: usize,
     /// One entry for every line that was covered whole because it could not be laid out, and why.
     pub whole: Vec<String>,
 }
@@ -551,11 +553,15 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
     }
     // what a reader must find on the changed lines: the letters that stay, counted where they now stand
     plan.count_bands = plan.lines.iter().map(|l| l.count_band(&page)).collect();
-    let mut expected = 0;
+    let (mut expected, mut gone) = (0, 0);
     for line in &lines {
         for p in line {
             let g = &objs[p.o][p.k];
-            if g.hit || plan.drop[p.o][p.k] || g.blank {
+            if g.blank {
+                continue;
+            }
+            if g.hit || plan.drop[p.o][p.k] {
+                gone += g.letters;
                 continue;
             }
             let o = plan.out[p.o][p.k];
@@ -567,6 +573,7 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
         }
     }
     plan.expected_in_bands = expected;
+    plan.gone_in_bands = gone;
     Ok(plan)
 }
 
@@ -611,6 +618,13 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
     let (pa, pz) = along_range(&ctx.page, dx, dy);
     // the gap after each letter that is not part of its own advance
     let (mut e, glue) = gaps(&gm.iter().map(|m| (m.x, m.adv, m.em, m.cut, m.g.stop)).collect::<Vec<_>>());
+    // some programs take the letter or word spacing of the page back with a kern behind a letter (2.75 em of word
+    // spacing, then 2.75 em back): only what is left of the kern counts where that spacing is not kept
+    for i in 0..e.len() {
+        if e[i] < -KERN * gm[i].em && gm[i].adv > gm[i].nat {
+            e[i] = (e[i] + gm[i].adv - gm[i].nat).min(0.0);
+        }
+    }
     // a small gap beside a space is the stretch of a justified line (or a kern of the pair): how much a line was stretched
     // follows from the covered text, so the spaces are the spaces of the font
     for i in 0..e.len() {
@@ -620,7 +634,7 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
             e[i] = smooth(e[i], gm[i].em);
         }
     }
-    if e.iter().zip(&gm).any(|(e, m)| *e < -KERN * m.em - 0.01) {
+    if e.iter().zip(&gm).any(|(e, m)| *e < -KERN * m.em - 0.01 - (m.tck * m.g.st.th * m.p.n).max(0.0)) {
         return unsure("letters that run backwards on a line with covered letters");
     }
     // a space at the end of a line can hang into the gap between two columns and make it look smaller than an em, or a
@@ -727,8 +741,14 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
             }
             let st = anchor(&ctx.starts, ang, s_old, me, SAME);
             let en = anchor(&ctx.ends, ang, e_old, me, SAME);
+            // where a line that starts at the same place runs on further, two ends at one place are chance (lines of a
+            // ragged paragraph), not the edge of a column
+            let edge = |a: f64, z: f64| {
+                super::planted("chance_edge")
+                    || !ctx.starts.iter().zip(&ctx.ends).any(|(s, e)| s.0 == ang && s.2 != me && (s.1 - a).abs() <= SAME && e.1 > z + 0.1 * gm[items[sa].lo].em)
+            };
             match (st, en) {
-                (Some(a), Some(z)) if has_run => Al::Fill(a, z),
+                (Some(a), Some(z)) if has_run && edge(a, z) => Al::Fill(a, z),
                 (Some(a), _) => Al::Left(a),
                 (None, Some(z)) => Al::Right(z),
                 (None, None) => {

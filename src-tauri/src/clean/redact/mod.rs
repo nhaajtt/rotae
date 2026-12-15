@@ -455,6 +455,7 @@ struct Cut {
     bands: Vec<Rect>,
     count_bands: Vec<Rect>,
     expected: usize,
+    gone: usize,
     /// Something that makes the page a picture of its new self (the layout itself worked).
     soft: Option<String>,
     boxes_as_drawn: usize,
@@ -552,6 +553,7 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
         bands,
         count_bands: stats.count_bands,
         expected: stats.expected_in_bands,
+        gone: stats.gone_in_bands,
         boxes_as_drawn: empty_boxes.len(),
         pictures_cut: places.len(),
         places,
@@ -927,7 +929,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                             pictures_cut: c.pictures_cut,
                         },
                     });
-                    user_boxes.push(Checked { page: r.page, boxes: bx, fractions: fr, bands: c.bands, count_bands: c.count_bands, expected: c.expected });
+                    user_boxes.push(Checked { page: r.page, boxes: bx, fractions: fr, bands: c.bands, count_bands: c.count_bands, expected: c.expected, gone: c.gone });
                 }
                 Err(reason) => {
                     let scan = ["a picture or a form", "a picture inside", "a gradient"].iter().any(|p| reason.starts_with(p));
@@ -976,7 +978,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         doc.save_to(&mut out).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
         // the check that runs every time: the copy is opened again and the text under each box is read
         let mut again = false;
-        for Checked { page, boxes: bx, fractions: fr, bands, count_bands, expected } in &user_boxes {
+        for Checked { page, boxes: bx, fractions: fr, bands, count_bands, expected, gone } in &user_boxes {
             if text_left(&out, *page, bx, bands).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
                 forced.insert(*page, "a letter was still readable under a box after cutting, so the page is a picture".into());
                 again = true;
@@ -996,25 +998,11 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                 again = true;
             } else if !count_bands.is_empty() && !skip_count() {
                 // what stands on the lines that were laid out anew is compared by counting its letters
-                let now = band_letters(&out, *page, count_bands).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?;
-                #[cfg(test)]
-                if std::env::var_os("ROTAE_WHY").is_some() && now != *expected {
-                    let text = |b: &[u8], i: usize, full: bool| -> String {
-                        let doc = crate::engines::pdf::pdfium().unwrap().load_pdf_from_byte_slice(b, None).unwrap();
-                        let page = doc.pages().get(i as i32).unwrap();
-                        let t = page.text().unwrap();
-                        let inside = |x: f64, y: f64| count_bands.iter().any(|r| x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]);
-                        t.chars()
-                            .iter()
-                            .filter(|c| {
-                                full || c.loose_bounds().is_ok_and(|b| inside(((b.left().value + b.right().value) / 2.0) as f64, ((b.bottom().value + b.top().value) / 2.0) as f64))
-                            })
-                            .filter_map(|c| c.unicode_char())
-                            .collect()
-                    };
-                    eprintln!("WHY page {page}: expected {expected}, found {now}: {:?} / original {:?}", text(&out, *page, false), text(d, *page, false));
-                }
-                if now != *expected {
+                let count = |pdf: &[u8]| band_letters(pdf, *page, count_bands).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"));
+                let now = count(&out)?;
+                // the same reader on the original, less the letters that went: what it reads in its own way (a letter of
+                // the next column with its middle on the edge, a hyphen at the end of a line) it reads so in both
+                if now != *expected && now + gone != count(&flat_bytes)? {
                     forced.insert(*page, "the letters on the changed lines were not what they should be after cutting, so it is a picture".into());
                     again = true;
                 }
@@ -1099,6 +1087,7 @@ struct Checked {
     bands: Vec<Rect>,
     count_bands: Vec<Rect>,
     expected: usize,
+    gone: usize,
 }
 
 /// A rectangle of user space as fractions of the page as shown (the other way round of `to_user`).
@@ -1115,7 +1104,8 @@ fn from_user(vis: &Rect, rot: i64, r: &Rect) -> [f64; 4] {
     [u0, v0, u1 - u0, v1 - v0]
 }
 
-/// How many letters other than spaces PDFium finds with their middle inside one of the rectangles of a page.
+/// How many letters other than spaces PDFium finds with their middle inside one of the rectangles of a page. Letters
+/// drawn invisible do not count.
 fn band_letters(pdf: &[u8], index: usize, bands: &[Rect]) -> Result<usize> {
     let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(pdf, None).map_err(|e| anyhow!("can't open PDF: {e}"))?;
     let page = doc.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
@@ -1128,7 +1118,7 @@ fn band_letters(pdf: &[u8], index: usize, bands: &[Rect]) -> Result<usize> {
         }
         let Ok(b) = c.loose_bounds() else { continue };
         let (cx, cy) = (((b.left().value + b.right().value) / 2.0) as f64, ((b.bottom().value + b.top().value) / 2.0) as f64);
-        if bands.iter().any(|r| cx >= r[0] && cx <= r[2] && cy >= r[1] && cy <= r[3]) {
+        if bands.iter().any(|r| cx >= r[0] && cx <= r[2] && cy >= r[1] && cy <= r[3]) && c.render_mode().ok() != Some(pdfium_render::prelude::PdfPageTextRenderMode::Invisible) {
             n += 1;
         }
     }

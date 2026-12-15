@@ -186,6 +186,9 @@ fn glyphs_by_code(doc: &Document, data: &[u8], order: &[u32], letters: &BTreeMap
                 .or_else(|| mac_codes.get(u).and_then(|m| g(mac, *m))),
             None => by_symbol(*c).or_else(|| g(mac, *c)).or_else(|| g(unicode, *c)),
         })
+        // makers leave the space out of the program: nothing is drawn for it
+        .zip(order)
+        .map(|(g, c)| g.or_else(|| letters.get(c).is_some_and(|l| like(*l) == ' ').then_some(super::cff::EMPTY)))
         .collect::<Option<_>>()
         .ok_or_else(|| "a letter that the font program does not hold".to_string())
 }

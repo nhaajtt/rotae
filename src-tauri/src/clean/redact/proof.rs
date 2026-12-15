@@ -3,7 +3,9 @@
 //!
 //! ROTAE_PROOF=<folder of PDFs> ROTAE_PROOF_OUT=<empty folder> cargo test --lib words_in_public_files -- --ignored
 //!
-//! ROTAE_PROOF_PART=1/4 takes every fourth file, so that four runs share the work.
+//! ROTAE_PROOF_PART=1/4 takes every fourth file, so that four runs share the work. ROTAE_PROOF_ONLY=012,018 takes the
+//! files with one of these in the name, and ROTAE_PROOF_UNCHECKED=1 writes the copies without the comparison with the
+//! original: to look at what the comparison refuses.
 
 use super::*;
 
@@ -35,7 +37,8 @@ const OF_EVERY_FILE: &str = "type pages parent count resources extgstate colorsp
     baseencoding winansiencoding macromanencoding tounicode descendantfonts cidfonttype cidtogidmap producer rotae stream endstream object startxref trailer \
     original contents for page times new roman bold italic oblique regular arial helvetica courier symbol zapfdingbats georgia verdana tahoma calibri cambria \
     garamond palatino century schoolbook bookman lucida sans serif book medium light black narrow condensed extended roman display adobe monotype corporation \
-    trademark registered patent office copyright reserved rights incorporated systems typeface data version";
+    trademark registered patent office copyright reserved rights incorporated systems typeface data version cidinit findresource begincmap endcmap \
+    usecmap cmapname cmaptype begincodespacerange beginbfchar beginbfrange currentdict defineresource dict end";
 
 /// Up to two words on each of up to three pages. A word stands once in the whole document, also when line breaks,
 /// spaces and signs between the letters are left out.
@@ -98,6 +101,10 @@ fn words_in_public_files_are_covered_and_the_copies_written_for_the_proof() {
     let (k, n) = part.split_once('/').map(|(k, n)| (k.parse::<usize>().unwrap(), n.parse::<usize>().unwrap())).unwrap();
     let mut files: Vec<_> = std::fs::read_dir(&from).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))).collect();
     files.sort();
+    if let Ok(only) = std::env::var("ROTAE_PROOF_ONLY") {
+        files.retain(|f| only.split(',').any(|o| f.file_name().is_some_and(|n| n.to_string_lossy().contains(o))));
+    }
+    NO_COMPARE.with(|v| v.set(std::env::var_os("ROTAE_PROOF_UNCHECKED").is_some()));
     for f in files.iter().skip(k - 1).step_by(n) {
         let name = f.file_name().unwrap().to_string_lossy().into_owned();
         let record = to.join(format!("{name}.json"));
