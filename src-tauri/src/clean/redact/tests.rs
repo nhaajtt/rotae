@@ -584,14 +584,23 @@ fn a_line_with_an_end_under_a_box_is_cut_back_and_a_line_through_it_moves_with_i
 #[test]
 #[ignore]
 fn the_same_page_from_a_real_program_gives_the_same_copy_for_every_name() {
+    real_pages(&std::path::PathBuf::from(std::env::var("ROTAE_REAL").expect("ROTAE_REAL")));
+}
+
+/// The same check on the small set in the repository: six pages from Chrome and LibreOffice, three names each.
+#[test]
+fn the_same_page_from_a_real_program_in_the_repository_gives_the_same_copy() {
+    real_pages(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real"));
+}
+
+fn real_pages(root: &std::path::Path) {
     engine();
-    let root = std::path::PathBuf::from(std::env::var("ROTAE_REAL").expect("ROTAE_REAL"));
     let names: Vec<String> = std::fs::read_to_string(root.join("names.txt")).unwrap().lines().map(str::to_string).collect();
     let only = std::env::var("ROTAE_REAL_ONLY").unwrap_or_default();
     let limit: usize = std::env::var("ROTAE_REAL_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
     let mut bad = Vec::new();
     let mut progs: Vec<_> =
-        std::fs::read_dir(&root).unwrap().flatten().filter(|e| e.path().is_dir() && !["src", "prof", "cprof"].contains(&e.file_name().to_str().unwrap())).collect();
+        std::fs::read_dir(root).unwrap().flatten().filter(|e| e.path().is_dir() && !["src", "prof", "cprof"].contains(&e.file_name().to_str().unwrap())).collect();
     progs.sort_by_key(|e| e.file_name());
     for prog in progs {
         let mut pages: Vec<_> = std::fs::read_dir(prog.path()).unwrap().flatten().filter(|e| e.path().is_dir()).collect();
