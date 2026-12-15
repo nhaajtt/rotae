@@ -575,3 +575,144 @@ fn a_line_with_an_end_under_a_box_is_cut_back_and_a_line_through_it_moves_with_i
     let t = full_content(&run_one(&page(&inside), vec![sb]).pdf);
     assert!(!t.contains("0.5 re") && !t.contains(" 0.5 "), "{t}");
 }
+
+/// Files from real programs. ROTAE_REAL is a folder with `names.txt` (one name a line) and, for each program, a folder
+/// for each kind of page with `<nn>.pdf`, the same page once for each name (line n of names.txt). Every name is
+/// covered wherever it stands on page 1; the copies are compared whole, byte for byte, with nothing taken away.
+/// Prints for each program and page: copies equal of how many, pages that stayed text of how many, names left out
+/// (their lines break differently, or they were not found).
+#[test]
+#[ignore]
+fn the_same_page_from_a_real_program_gives_the_same_copy_for_every_name() {
+    engine();
+    let root = std::path::PathBuf::from(std::env::var("ROTAE_REAL").expect("ROTAE_REAL"));
+    let names: Vec<String> = std::fs::read_to_string(root.join("names.txt")).unwrap().lines().map(str::to_string).collect();
+    let only = std::env::var("ROTAE_REAL_ONLY").unwrap_or_default();
+    let limit: usize = std::env::var("ROTAE_REAL_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
+    let mut bad = Vec::new();
+    let mut progs: Vec<_> =
+        std::fs::read_dir(&root).unwrap().flatten().filter(|e| e.path().is_dir() && !["src", "prof", "cprof"].contains(&e.file_name().to_str().unwrap())).collect();
+    progs.sort_by_key(|e| e.file_name());
+    for prog in progs {
+        let mut pages: Vec<_> = std::fs::read_dir(prog.path()).unwrap().flatten().filter(|e| e.path().is_dir()).collect();
+        pages.sort_by_key(|e| e.file_name());
+        for pg in pages {
+            let label = format!("{}/{}", prog.file_name().to_string_lossy(), pg.file_name().to_string_lossy());
+            if !only.is_empty() && !label.contains(&only) {
+                continue;
+            }
+            // (name, boxes, lines on the page, file)
+            let mut files = Vec::new();
+            for (i, name) in names.iter().enumerate().take(limit) {
+                let Ok(d) = std::fs::read(pg.path().join(format!("{i:02}.pdf"))) else { continue };
+                let (mut rects, lines) = real_boxes(&d, name);
+                rects.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                let sig = rest_of_page(&d, &rects);
+                files.push((name.clone(), rects, lines, d, sig));
+            }
+            let common = |f: &dyn Fn(&RealCopy) -> usize| {
+                let mut c: BTreeMap<usize, usize> = BTreeMap::new();
+                files.iter().for_each(|x| *c.entry(f(x)).or_default() += 1);
+                c.into_iter().max_by_key(|(_, n)| *n).map_or(0, |(k, _)| k)
+            };
+            let (nb, nl, ns) = (common(&|x| x.1.len()), common(&|x| x.2), common(&|x| x.4 as usize));
+            let mut other_page = Vec::new();
+            let mut left_out = Vec::new();
+            let mut copies: BTreeMap<Vec<u8>, Vec<String>> = BTreeMap::new();
+            let (mut text, mut used) = (0, 0);
+            let mut why: BTreeMap<String, usize> = BTreeMap::new();
+            for (name, rects, lines, d, sig) in &files {
+                if rects.len() != nb || *lines != nl || nb == 0 {
+                    left_out.push(name.clone());
+                    continue;
+                }
+                // the rest of the page (a table whose column fits the longest word, for one) is another page, not the same one
+                if *sig as usize != ns {
+                    other_page.push(name.clone());
+                    continue;
+                }
+                used += 1;
+                let o = redact(d, &[Request { page: 0, rects: rects.clone(), whole_lines: false }]).unwrap();
+                match &o.pages[0].kind {
+                    Kind::Text { .. } => text += 1,
+                    Kind::Picture { reason } => *why.entry(reason.clone()).or_default() += 1,
+                }
+                if name.chars().count() > 3 && (!found_by(&o.pdf, name).is_empty() || pdfium_text(&o.pdf).contains(name.as_str())) {
+                    eprintln!("{label} {name} is still there: {:?}", found_by(&o.pdf, name));
+                    bad.push(format!("{label}: {name} is left"));
+                }
+                if let Ok(dir) = std::env::var("ROTAE_REAL_DUMP") {
+                    let f = std::path::Path::new(&dir).join(format!("{}-{}", label.replace('/', "-"), files.iter().position(|x| &x.0 == name).unwrap()));
+                    let _ = std::fs::write(f, &o.pdf);
+                }
+                copies.entry(o.pdf).or_default().push(name.clone());
+            }
+            let biggest = copies.values().map(Vec::len).max().unwrap_or(0);
+            eprintln!("REAL {label}: copies equal {biggest} of {used}, stayed text {text} of {used}, left out (lines break differently) {left_out:?}, left out (the rest of the page differs) {other_page:?}, pictures because {why:?}");
+            if biggest != used || text * 10 < used * 9 {
+                bad.push(format!("{label}: equal {biggest}/{used}, text {text}/{used}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// A name, its boxes, its line count, the original and the fingerprint of the rest of its page.
+type RealCopy = (String, Vec<[f64; 4]>, usize, Vec<u8>, u64);
+
+/// A fingerprint of page 1 without the lines that hold the covered names: every drawing, picture and text object
+/// that does not stand on such a line, to a twentieth of a point. Two originals that differ only in the covered words
+/// have the same one; a table whose columns fit its longest word, or a paragraph that breaks elsewhere, does not.
+fn rest_of_page(d: &[u8], rects: &[[f64; 4]]) -> u64 {
+    use pdfium_render::prelude::*;
+    use std::hash::{Hash, Hasher};
+    let Ok(doc) = crate::engines::pdf::pdfium().unwrap().load_pdf_from_byte_slice(d, None) else { return 0 };
+    let Ok(page) = doc.pages().get(0) else { return 0 };
+    let ph = page.height().value as f64;
+    let bands: Vec<(f64, f64)> = rects.iter().map(|r| (ph * (1.0 - r[1] - r[3]) - 0.6 * r[3] * ph, ph * (1.0 - r[1]) + 0.6 * r[3] * ph)).collect();
+    let mut items: Vec<(u8, [i64; 4])> = Vec::new();
+    for o in page.objects().iter() {
+        let Ok(q) = o.bounds() else { continue };
+        let r = q.to_rect();
+        let (l, b, rr, t) = (r.left().value as f64, r.bottom().value as f64, r.right().value as f64, r.top().value as f64);
+        let text = matches!(o.object_type(), PdfPageObjectType::Text);
+        if text && bands.iter().any(|(lo, hi)| (b + t) / 2.0 >= *lo && (b + t) / 2.0 <= *hi) {
+            continue;
+        }
+        items.push((u8::from(!text), [(l * 20.0).round() as i64, (b * 20.0).round() as i64, (rr * 20.0).round() as i64, (t * 20.0).round() as i64]));
+    }
+    items.sort();
+    let mut hs = std::collections::hash_map::DefaultHasher::new();
+    items.hash(&mut hs);
+    hs.finish()
+}
+
+/// Where a name stands on page 1 (fractions of the page, top left), and how many lines the page has.
+fn real_boxes(d: &[u8], name: &str) -> (Vec<[f64; 4]>, usize) {
+    let doc = crate::engines::pdf::pdfium().unwrap().load_pdf_from_byte_slice(d, None).unwrap();
+    let page = doc.pages().get(0).unwrap();
+    let (pw, ph) = (page.width().value as f64, page.height().value as f64);
+    let text = page.text().unwrap();
+    let cs: Vec<(char, [f64; 4])> = text
+        .chars()
+        .iter()
+        .filter_map(|c| {
+            let b = c.loose_bounds().ok()?;
+            Some((c.unicode_char()?, [b.left().value as f64, b.top().value as f64, b.right().value as f64, b.bottom().value as f64]))
+        })
+        .collect();
+    let lines = cs.iter().filter(|c| c.0 == '\n' || c.0 == '\r').count();
+    let want: Vec<char> = name.chars().collect();
+    let mut rects = Vec::new();
+    let mut i = 0;
+    while i + want.len() <= cs.len() {
+        if (0..want.len()).all(|k| cs[i + k].0 == want[k]) {
+            let (a, z) = (cs[i].1, cs[i + want.len() - 1].1);
+            rects.push([a[0] / pw, (ph - a[1]) / ph, (z[2] - a[0]) / pw, (a[1] - a[3]) / ph]);
+            i += want.len();
+        } else {
+            i += 1;
+        }
+    }
+    (rects, lines)
+}

@@ -91,6 +91,8 @@ pub struct Plan {
     pub out: Vec<Vec<Out>>,
     /// Letters of a line that is covered whole: they go.
     pub drop: Vec<Vec<bool>>,
+    /// Spaces at the edge of a covered text that a box touched: they stay.
+    pub keep: Vec<Vec<bool>>,
     pub covers: Vec<Cover>,
     pub lines: Vec<LineMap>,
     pub tc_style: Vec<f64>,
@@ -186,7 +188,19 @@ pub fn frame_to_page(dx: f64, dy: f64, x: f64, p: f64) -> (f64, f64) {
 /// follows from the covered text. The tuples are place, advance, size and whether the letter is covered.
 fn gaps(xs: &[(f64, f64, f64, bool)]) -> (Vec<f64>, Vec<bool>) {
     let n = xs.len();
-    let e: Vec<f64> = (0..n.saturating_sub(1)).map(|i| xs[i + 1].0 - (xs[i].0 + xs[i].1)).collect();
+    // what the program wrote as the place of a letter is rounded: a gap of a hundred-thousandth of an em is no gap
+    let e: Vec<f64> = (0..n.saturating_sub(1))
+        .map(|i| {
+            let v = xs[i + 1].0 - (xs[i].0 + xs[i].1);
+            // and a place is known to a ten-thousandth of an em at best
+            let grid = 1e-4 * xs[i].2;
+            if v.abs() < 5e-5 * xs[i].2 {
+                0.0
+            } else {
+                (v / grid).round() * grid
+            }
+        })
+        .collect();
     let seen = |i: usize| !xs[i].3 && !xs[i + 1].3;
     let glue: Vec<bool> = (0..e.len())
         .map(|i| seen(i) && e[i] >= COLUMN * xs[i].2 && (0..e.len()).filter(|&j| j != i && seen(j) && (e[j] - e[i]).abs() <= 0.05_f64.max(0.003 * e[i].abs())).count() >= 1)
@@ -238,23 +252,18 @@ struct Pending {
 
 /// Reads all letters of the page and decides, for every line that has a covered letter, where each visible piece of
 /// it starts, and what is drawn over each covered text.
-pub fn plan_page(objs: &[Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Plan, Unsure> {
+pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Plan, Unsure> {
     let mut plan = Plan {
         touched: vec![false; objs.len()],
         out: objs.iter().map(|g| vec![Out::default(); g.len()]).collect(),
         drop: objs.iter().map(|g| vec![false; g.len()]).collect(),
+        keep: objs.iter().map(|g| vec![false; g.len()]).collect(),
         box_letters: vec![false; boxes.len()],
         ..Plan::default()
     };
     let mut v: Vec<P> = Vec::new();
     for (o, gl) in objs.iter().enumerate() {
         for (k, g) in gl.iter().enumerate() {
-            for &b in &g.boxes {
-                plan.box_letters[b] = true;
-            }
-            if g.hit || g.hidden {
-                plan.touched[o] = true;
-            }
             if g.hidden {
                 continue;
             }
@@ -289,6 +298,49 @@ pub fn plan_page(objs: &[Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: bool)
             lines.push(line);
         }
     }
+    // A space at the edge of a covered text stays: whether a box reaches the space beside a letter depends on how the
+    // two letters are kerned, so it would say something about the covered letter. Only spaces between two covered
+    // letters go with them (a covered text of several words is one run).
+    for line in &lines {
+        let mut i = 0;
+        while i < line.len() {
+            if !objs[line[i].o][line[i].k].hit {
+                i += 1;
+                continue;
+            }
+            let mut j = i;
+            while j + 1 < line.len() && objs[line[j + 1].o][line[j + 1].k].hit {
+                j += 1;
+            }
+            let (mut a, mut z) = (i, j + 1);
+            while a < z && objs[line[a].o][line[a].k].blank {
+                a += 1;
+            }
+            while z > a && objs[line[z - 1].o][line[z - 1].k].blank {
+                z -= 1;
+            }
+            for (n, p) in line.iter().enumerate().take(j + 1).skip(i) {
+                if n < a || n >= z {
+                    let g = &mut objs[p.o][p.k];
+                    g.hit = false;
+                    g.boxes.clear();
+                    plan.keep[p.o][p.k] = true;
+                }
+            }
+            i = j + 1;
+        }
+    }
+    for (o, gl) in objs.iter().enumerate() {
+        for g in gl {
+            for &b in &g.boxes {
+                plan.box_letters[b] = true;
+            }
+            if g.hit || g.hidden {
+                plan.touched[o] = true;
+            }
+        }
+    }
+    let objs: &[Vec<Gl>] = objs;
     let touched_line: Vec<bool> = lines.iter().map(|l| l.iter().any(|p| objs[p.o][p.k].hit)).collect();
     // the class of a line: untouched lines each their own, touched lines by what is covered on them
     let mut texts: Vec<Vec<u16>> = Vec::new();
@@ -441,7 +493,14 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
     let (dx, dy, ang) = (line[0].dx, line[0].dy, line[0].ang);
     let (pa, pz) = along_range(&ctx.page, dx, dy);
     // the gap after each letter that is not part of its own advance
-    let (e, glue) = gaps(&gm.iter().map(|m| (m.x, m.adv, m.em, m.cut)).collect::<Vec<_>>());
+    let (mut e, glue) = gaps(&gm.iter().map(|m| (m.x, m.adv, m.em, m.cut)).collect::<Vec<_>>());
+    // a small gap beside a space is the stretch of a justified line (or a kern of the pair): how much a line was stretched
+    // follows from the covered text, so the spaces are the spaces of the font
+    for i in 0..e.len() {
+        if (gm[i].g.blank || gm[i + 1].g.blank) && e[i].abs() < KERN * gm[i].em {
+            e[i] = 0.0;
+        }
+    }
     if e.iter().zip(&gm).any(|(e, m)| *e < -KERN * m.em - 0.01) {
         return unsure("letters that run backwards on a line with covered letters");
     }
@@ -542,7 +601,7 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
                         Al::Left(s_old)
                     } else if (mid - centre).abs() <= MIDDLE {
                         Al::Centre(centre)
-                    } else if let Some(c) = anchor(&ctx.mids, ang, mid, me, SAME) {
+                    } else if let Some(c) = anchor(&ctx.mids, ang, mid, me, MIDDLE) {
                         Al::Centre(c)
                     } else if sa == sb && items[sa].kind == Kind::Run {
                         Al::Free

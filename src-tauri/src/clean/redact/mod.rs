@@ -1,4 +1,4 @@
-//! Coverin(None, Some(bx)) => cut_page(&mut doc, pid, bx, geo.map_or([0.0; 4], |g| g.0), r.whole_lines).map(|c| (c, bx.clone())), areas of a PDF so that what lay under them is taken out of the file, not painted over.
+//! Covering areas of a PDF so that what lay under them is taken out of the file, not painted over.
 //!
 //! The rest of a page stays real text. A page that cannot be handled surely becomes a picture (only that page), and
 //! the report says which pages and why. Nothing here ever says the file is "safe": it lists what was removed, what was
@@ -61,6 +61,8 @@ pub struct PageOutcome {
 pub struct Outcome {
     pub pdf: Vec<u8>,
     pub pages: Vec<PageOutcome>,
+    /// What the copy no longer holds of the file around the pages (links, outline, structure, document information).
+    pub removed: Vec<String>,
 }
 
 // Faults planted by the tests, to see that each check really goes red. Always off outside tests.
@@ -79,6 +81,137 @@ pub(crate) fn planted(name: &str) -> bool {
     {
         let _ = name;
         false
+    }
+}
+
+/// What may stay in the catalog of the copy; everything else goes.
+const CATALOG_KEEP: &[&[u8]] = &[b"Type", b"Pages", b"Version", b"PageLayout"];
+/// What goes from every page.
+const PAGE_DROP: &[&[u8]] = &[b"Thumb", b"Metadata", b"PieceInfo", b"AA", b"LastModified", b"StructParents", b"B", b"PresSteps", b"SeparationInfo", b"VP", b"ID"];
+
+/// The file around the pages: nothing of the original stays that could say what the covered text was (a checksum of
+/// the whole file, the title, the dates, a file identifier). The copy gets a new random identifier (a fixed one under
+/// test, so that copies can be compared byte for byte), an information dictionary with the producer only, no
+/// metadata streams, and only the catalog entries of a short list. Links, outline and structure go too: the result says so.
+fn finish_file(doc: &mut Document) -> Vec<String> {
+    let mut gone: Vec<String> = Vec::new();
+    let root = doc.trailer.get(b"Root").ok().and_then(|r| r.as_reference().ok());
+    if let Some(cat) = root.and_then(|r| doc.get_object_mut(r).ok()).and_then(|o| o.as_dict_mut().ok()) {
+        let keys: Vec<Vec<u8>> = cat.iter().map(|(k, _)| k.clone()).filter(|k| !CATALOG_KEEP.contains(&k.as_slice())).collect();
+        for k in keys {
+            let name = String::from_utf8_lossy(&k).into_owned();
+            let what = match name.as_str() {
+                "Outlines" => Some("the outline (bookmarks)"),
+                "StructTreeRoot" | "MarkInfo" => Some("the structure of the document (tags)"),
+                "Names" | "Dests" => Some("named destinations"),
+                "AcroForm" => Some("the form fields"),
+                "Metadata" => Some("the XMP metadata"),
+                _ => None,
+            };
+            if let Some(w) = what {
+                if !gone.iter().any(|g| g == w) {
+                    gone.push(w.to_string());
+                }
+            }
+            cat.remove(&k);
+        }
+    }
+    // links lie on the page like any annotation: they go, with the addresses they hold
+    let pages: Vec<ObjectId> = doc.get_pages().values().copied().collect();
+    let mut links = false;
+    for pid in &pages {
+        let annots: Vec<Object> = match doc.get_object(*pid).ok().and_then(|o| o.as_dict().ok()).and_then(|d| d.get(b"Annots").ok()) {
+            Some(Object::Array(a)) => a.clone(),
+            Some(Object::Reference(r)) => doc.get_object(*r).ok().and_then(|o| o.as_array().ok()).cloned().unwrap_or_default(),
+            _ => continue,
+        };
+        let keep: Vec<Object> = annots
+            .into_iter()
+            .filter(|a| {
+                let is_link = doc.dereference(a).ok().and_then(|(_, o)| o.as_dict().ok()).and_then(|d| d.get(b"Subtype").ok()).and_then(|s| s.as_name().ok()) == Some(b"Link");
+                links |= is_link;
+                !is_link
+            })
+            .collect();
+        if let Ok(d) = doc.get_object_mut(*pid).and_then(|o| o.as_dict_mut()) {
+            if keep.is_empty() {
+                d.remove(b"Annots");
+            } else {
+                d.set("Annots", Object::Array(keep));
+            }
+        }
+    }
+    if links {
+        gone.push("the links".to_string());
+    }
+    for pid in &pages {
+        if let Ok(d) = doc.get_object_mut(*pid).and_then(|o| o.as_dict_mut()) {
+            for k in PAGE_DROP {
+                d.remove(k);
+            }
+        }
+    }
+    // resources written on a group of pages that none of its pages inherits any more (a page that became a picture has its
+    // own): the fonts and pictures in them would stay in the file for nothing
+    let root_pages = doc.catalog().ok().and_then(|c| c.get(b"Pages").ok()).and_then(|o| o.as_reference().ok());
+    if let Some(r) = root_pages {
+        drop_unused_resources(doc, r);
+    }
+    // metadata streams of images and forms are not shown by any reader
+    let ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
+    for id in ids {
+        if let Some(d) = doc.objects.get_mut(&id).and_then(|o| match o {
+            Object::Dictionary(d) => Some(d),
+            Object::Stream(s) => Some(&mut s.dict),
+            _ => None,
+        }) {
+            d.remove(b"Metadata");
+            d.remove(b"PieceInfo");
+        }
+    }
+    let mut info = Dictionary::new();
+    info.set("Producer", Object::string_literal("Rotae"));
+    let info_id = doc.add_object(Object::Dictionary(info));
+    #[cfg(test)]
+    let id_bytes = [0x52u8; 16];
+    #[cfg(not(test))]
+    let id_bytes = {
+        let mut b = [0u8; 16];
+        let _ = getrandom::fill(&mut b);
+        b
+    };
+    let keep = [b"Root".as_slice(), b"Size"];
+    let extra: Vec<Vec<u8>> = doc.trailer.iter().map(|(k, _)| k.clone()).filter(|k| !keep.contains(&k.as_slice())).collect();
+    for k in extra {
+        doc.trailer.remove(&k);
+    }
+    doc.trailer.set("Info", Object::Reference(info_id));
+    doc.trailer
+        .set("ID", Object::Array(vec![Object::String(id_bytes.to_vec(), lopdf::StringFormat::Hexadecimal), Object::String(id_bytes.to_vec(), lopdf::StringFormat::Hexadecimal)]));
+    gone.push("the document information (title, author, dates)".to_string());
+    gone
+}
+
+/// Removes `Resources` from a group of pages when every page below it has its own.
+fn drop_unused_resources(doc: &mut Document, node: ObjectId) {
+    let Some(kids) = doc.get_dictionary(node).ok().and_then(|d| d.get(b"Kids").ok()).and_then(|k| k.as_array().ok()).cloned() else { return };
+    for k in &kids {
+        if let Ok(id) = k.as_reference() {
+            drop_unused_resources(doc, id);
+        }
+    }
+    if every_page_has_own(doc, node) {
+        if let Ok(dm) = doc.get_dictionary_mut(node) {
+            dm.remove(b"Resources");
+        }
+    }
+}
+
+fn every_page_has_own(doc: &Document, node: ObjectId) -> bool {
+    let Ok(d) = doc.get_dictionary(node) else { return false };
+    match d.get(b"Kids").and_then(|k| k.as_array()) {
+        Ok(kids) => kids.iter().all(|k| k.as_reference().is_ok_and(|id| every_page_has_own(doc, id))),
+        Err(_) => d.has(b"Resources"),
     }
 }
 
@@ -215,11 +348,13 @@ struct Cut {
     bands: Vec<Rect>,
     count_bands: Vec<Rect>,
     expected: usize,
+    /// Something that makes the page a picture of its new self (the layout itself worked).
+    soft: Option<String>,
 }
 
 fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Cut, String> {
     annots_clear(doc, pid, boxes)?;
-    let (mut new_ops, stats, open, covers, empty_boxes, bands, fonts, fonts_inline) = {
+    let (mut new_ops, stats, open, covers, empty_boxes, bands, fonts, fonts_inline, soft) = {
         let ops = content::decode(doc, pid).map_err(|e| e.0)?;
         let res = match doc.get_page_resources(pid) {
             Ok((Some(r), _)) => r.clone(),
@@ -228,13 +363,18 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
         };
         let mut w = Walker::new(doc, boxes, true, page, whole_mode);
         let new_ops = w.run(ops, &res, ID as Mat).map_err(|e| e.0)?;
+        let soft = w.soft.first().cloned();
         let covers: Vec<[(f64, f64); 4]> = w.plan.covers.iter().map(|c| c.pts).collect();
         let empty_boxes: Vec<Rect> = boxes.iter().zip(&w.plan.box_letters).filter(|(_, l)| !**l).map(|(b, _)| *b).collect();
-        let bands: Vec<Rect> = w.plan.lines.iter().map(|l| l.band(&page)).collect();
-        (new_ops, w.stats, w.open_q, covers, empty_boxes, bands, w.covered_fonts.clone(), w.covered_inline)
+        let mut bands: Vec<Rect> = w.plan.lines.iter().map(|l| l.band(&page)).collect();
+        // a line that was covered whole has no layout, but its bar is drawn and is not compared either
+        bands.extend(covers.iter().map(|c| c.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, p| [r[0].min(p.0), r[1].min(p.1), r[2].max(p.0), r[3].max(p.1)])));
+        (new_ops, w.stats, w.open_q, covers, empty_boxes, bands, w.covered_fonts.clone(), w.covered_inline, soft)
     };
     use lopdf::content::Operation as Op;
-    for _ in 0..open {
+    // the page's own transformation (a `cm` before any `q`, as Chrome writes it) must not reach the covers: all of it sits in one `q`
+    new_ops.insert(0, Op::new("q", vec![]));
+    for _ in 0..=open {
         new_ops.push(Op::new("Q", vec![]));
     }
     if !planted("no_cover") {
@@ -261,7 +401,17 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
     let id = doc.add_object(Object::Stream(s));
     let page = doc.get_object_mut(pid).and_then(|p| p.as_dict_mut()).map_err(|_| "the page cannot be changed".to_string())?;
     page.set("Contents", Object::Reference(id));
-    Ok(Cut { fonts, fonts_inline, letters: stats.glyphs, hidden: stats.hidden, why_whole: stats.whole, bands, count_bands: stats.count_bands, expected: stats.expected_in_bands })
+    Ok(Cut {
+        soft,
+        fonts,
+        fonts_inline,
+        letters: stats.glyphs,
+        hidden: stats.hidden,
+        why_whole: stats.whole,
+        bands,
+        count_bands: stats.count_bands,
+        expected: stats.expected_in_bands,
+    })
 }
 
 /// The page as a picture with the boxes burnt in; the page is replaced by one that holds only that picture.
@@ -427,6 +577,7 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
         .collect();
     let req = &banded[..];
     let mut forced: std::collections::BTreeMap<usize, String> = Default::default();
+    let mut soft_pages: std::collections::BTreeSet<usize> = Default::default();
     let mut looks: std::collections::BTreeMap<usize, (u32, u32, Vec<u8>)> = Default::default();
     for _ in 0..MAX_PASSES {
         let mut doc = base.clone();
@@ -438,11 +589,28 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
             let geo = visible_box(&doc, pid).zip(rotation(&doc, pid));
             let boxes: Option<Vec<Rect>> = geo.and_then(|(v, rot)| r.rects.iter().map(|b| to_user(&v, rot, b)).collect());
             let kind = match (&forced.get(&r.page), &boxes) {
-                (Some(why), _) => Err((*why).clone()),
-                (None, None) => Err("a page size or turn that cannot be read".to_string()),
-                (None, Some(bx)) => cut_page(&mut doc, pid, bx, geo.map_or([0.0; 4], |g| g.0), r.whole_lines).map(|c| (c, bx.clone())),
+                (Some(why), _) if !soft_pages.contains(&r.page) => Err((*why).clone()),
+                (None, None) | (Some(_), None) => Err("a page size or turn that cannot be read".to_string()),
+                (f, Some(bx)) => cut_page(&mut doc, pid, bx, geo.map_or([0.0; 4], |g| g.0), r.whole_lines).map(|mut c| {
+                    if let Some(w) = f {
+                        c.soft.get_or_insert_with(|| (*w).clone());
+                    }
+                    (c, bx.clone())
+                }),
             };
             match kind {
+                Ok((c, _)) if c.soft.is_some() => {
+                    // the layout worked, something else did not: the picture is of the NEW page, after the layout and with
+                    // the letters gone, so nothing of the true width of a covered text is in it
+                    let why = c.soft.clone().unwrap_or_default();
+                    let mut bytes = Vec::new();
+                    doc.clone().save_to(&mut bytes).map_err(|e| anyhow!("the page could not be drawn: {e}"))?;
+                    to_picture(&mut doc, pid, &bytes, r.page, &[])?;
+                    done.push(PageOutcome {
+                        page: r.page + 1,
+                        kind: Kind::Picture { reason: format!("{why}; the picture shows the page as laid out again, with the covered letters gone") },
+                    });
+                }
                 Ok((c, bx)) => {
                     let (vis, rot) = geo.unwrap_or(([0.0, 0.0, W_DEFAULT, H_DEFAULT], 0));
                     let mut fr = r.rects.clone();
@@ -455,8 +623,17 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
                     user_boxes.push(Checked { page: r.page, boxes: bx, fractions: fr, bands: c.bands, count_bands: c.count_bands, expected: c.expected });
                 }
                 Err(reason) => {
-                    to_picture(&mut doc, pid, d, r.page, &r.rects)?;
-                    done.push(PageOutcome { page: r.page + 1, kind: Kind::Picture { reason } });
+                    let scan = ["a picture or a form", "a picture inside", "a gradient"].iter().any(|p| reason.starts_with(p));
+                    let (rects, said) = match geo {
+                        _ if scan => (r.rects.clone(), "; the box is drawn exactly as asked, so the length of what was covered can be seen (Cover whole lines hides it)"),
+                        Some((v, rot)) => {
+                            let sw = if rot % 180 == 0 { v[2] - v[0] } else { v[3] - v[1] };
+                            (r.rects.iter().map(|b| band(sw, b)).collect(), "; the lines with a covered text are covered whole")
+                        }
+                        None => (r.rects.clone(), ""),
+                    };
+                    to_picture(&mut doc, pid, d, r.page, &rects)?;
+                    done.push(PageOutcome { page: r.page + 1, kind: Kind::Picture { reason: format!("{reason}{said}") } });
                 }
             }
         }
@@ -474,7 +651,8 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
             for (page, (fonts, inline)) in &covered {
                 let why = if *inline { Some("a font that is not a separate object of the file".to_string()) } else { fonts.iter().find_map(|f| bad.get(f).cloned()) };
                 if let Some(why) = why {
-                    forced.insert(*page, format!("a font that cannot be cut down to the letters still shown ({why}), so the page is a picture"));
+                    forced.insert(*page, format!("a font that cannot be cut down to the letters still shown ({why})"));
+                    soft_pages.insert(*page);
                     trouble = true;
                 }
             }
@@ -482,6 +660,7 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
                 continue;
             }
         }
+        let removed = finish_file(&mut doc);
         doc.prune_objects();
         doc.renumber_objects();
         let mut out = Vec::new();
@@ -516,7 +695,7 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
             }
         }
         if !again {
-            return Ok(Outcome { pdf: out, pages: done });
+            return Ok(Outcome { pdf: out, pages: done, removed });
         }
     }
     bail!("the copy could not be made reliable, so none was written")

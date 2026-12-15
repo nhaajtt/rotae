@@ -17,6 +17,10 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Usage {
     /// The codes shown with each font object, over every page, form and annotation appearance.
     pub codes: BTreeMap<ObjectId, BTreeSet<u32>>,
+    /// The codes of each font in the order in which they first appear (pages in order, text in order).
+    pub order: BTreeMap<ObjectId, Vec<u32>>,
+    /// Fonts that text inside a form or an annotation appearance uses.
+    pub in_form: BTreeSet<ObjectId>,
     /// In how many different lists of fonts (of pages and forms that were read) each font object stands.
     homes: BTreeMap<ObjectId, usize>,
     seen: BTreeSet<usize>,
@@ -77,12 +81,18 @@ impl Usage {
                             _ => {}
                         }
                     }
+                    if depth > 0 {
+                        self.in_form.insert(f);
+                    }
                     let set = self.codes.entry(f).or_default();
+                    let order = self.order.entry(f).or_default();
                     for s in strings {
-                        if two {
-                            set.extend(s.chunks(2).map(|c| c.iter().fold(0u32, |a, b| (a << 8) | *b as u32)));
-                        } else {
-                            set.extend(s.iter().map(|b| *b as u32));
+                        let list: Vec<u32> =
+                            if two { s.chunks(2).map(|c| c.iter().fold(0u32, |a, b| (a << 8) | *b as u32)).collect() } else { s.iter().map(|b| *b as u32).collect() };
+                        for c in list {
+                            if set.insert(c) {
+                                order.push(c);
+                            }
                         }
                     }
                 }
@@ -185,9 +195,52 @@ fn sum32(b: &[u8]) -> u32 {
     })
 }
 
+/// The glyph numbers that a composite glyph is made of, with the place in its data where each number stands.
+fn components(d: &[u8]) -> Option<Vec<(usize, usize)>> {
+    if (be16(d, 0)? as i16) >= 0 {
+        return Some(Vec::new());
+    }
+    let mut v = Vec::new();
+    let mut p = 10;
+    loop {
+        let (flags, part) = (be16(d, p)?, be16(d, p + 2)? as usize);
+        v.push((p + 2, part));
+        p += 4 + if flags & 1 != 0 { 4 } else { 2 };
+        p += if flags & 0x8 != 0 {
+            2
+        } else if flags & 0x40 != 0 {
+            4
+        } else if flags & 0x80 != 0 {
+            8
+        } else {
+            0
+        };
+        if flags & 0x20 == 0 {
+            return Some(v);
+        }
+    }
+}
+
+/// A table of a font program.
+fn sfnt_table<'a>(data: &'a [u8], tag: &[u8; 4]) -> Option<&'a [u8]> {
+    let n = be16(data, 4)? as usize;
+    for i in 0..n {
+        let r = 12 + i * 16;
+        if data.get(r..r + 4)? == tag {
+            let (off, len) = (be32(data, r + 8)? as usize, be32(data, r + 12)? as usize);
+            return data.get(off..off.checked_add(len)?);
+        }
+    }
+    None
+}
+
 /// A TrueType font cut down to the glyphs in `keep` (and what they are made of): the other outlines and advances
-/// are empty, the glyph numbers stay. The tables that name letters (cmap, post, name) are left out.
-pub fn cut_sfnt(data: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
+/// are empty. Without `renumber` the glyph numbers stay and the font ends at the last glyph that stays; with it the
+/// glyphs of `renumber` (old numbers) become 1, 2, 3 in that order, the parts of composite glyphs follow, and a
+/// table maps every code to the glyph of the same number (the font is a simple font whose codes are glyph numbers).
+/// Every number that the program holds about the whole set of its glyphs is counted again over the glyphs that
+/// stay. The tables that name letters (post, name, OS/2) are left out.
+pub fn cut_sfnt(data: &[u8], keep: &BTreeSet<u16>, renumber: Option<&[u16]>) -> Result<Vec<u8>, String> {
     let bad = || "a font program that cannot be read".to_string();
     match data.get(..4) {
         Some([0, 1, 0, 0]) | Some(b"true") => {}
@@ -215,72 +268,188 @@ pub fn cut_sfnt(data: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
             be16(loca, g * 2).map(|v| v as usize * 2)
         }
     };
-    // the glyphs to keep, with the parts that composite glyphs are made of
-    let mut all: BTreeSet<usize> = keep.iter().map(|g| *g as usize).filter(|g| *g < glyphs).collect();
-    all.insert(0);
-    let mut todo: Vec<usize> = all.iter().copied().collect();
-    while let Some(g) = todo.pop() {
-        let (a, b) = (off(g).ok_or_else(bad)?, off(g + 1).ok_or_else(bad)?);
+    let offs = |g: usize| -> Option<(usize, usize)> { Some((off(g)?, off(g + 1)?)) };
+    let parts_of = |g: usize| -> Result<Vec<(usize, usize)>, String> {
+        let (a, b) = offs(g).ok_or_else(bad)?;
         if b <= a {
-            continue;
+            return Ok(Vec::new());
         }
-        let d = glyf.get(a..b).ok_or_else(bad)?;
-        if (be16(d, 0).ok_or_else(bad)? as i16) < 0 {
-            let mut p = 10;
-            loop {
-                let (flags, part) = (be16(d, p).ok_or_else(bad)?, be16(d, p + 2).ok_or_else(bad)? as usize);
-                if part < glyphs && all.insert(part) {
-                    todo.push(part);
-                }
-                p += 4 + if flags & 1 != 0 { 4 } else { 2 };
-                p += if flags & 0x8 != 0 {
-                    2
-                } else if flags & 0x40 != 0 {
-                    4
-                } else if flags & 0x80 != 0 {
-                    8
-                } else {
-                    0
-                };
-                if flags & 0x20 == 0 {
-                    break;
+        components(glyf.get(a..b).ok_or_else(bad)?).ok_or_else(bad)
+    };
+    // the glyph at each new number, counting the glyphs that stay and the parts that composite glyphs are made of
+    let mut slots: Vec<Option<usize>> = Vec::new();
+    match renumber {
+        None => {
+            let mut all: BTreeSet<usize> = keep.iter().map(|g| *g as usize).filter(|g| *g < glyphs).collect();
+            all.insert(0);
+            let mut todo: Vec<usize> = all.iter().copied().collect();
+            while let Some(g) = todo.pop() {
+                for (_, part) in parts_of(g)? {
+                    if part < glyphs && all.insert(part) {
+                        todo.push(part);
+                    }
                 }
             }
+            let g_end = all.iter().next_back().copied().unwrap_or(0) + 1;
+            slots = (0..g_end).map(|g| all.contains(&g).then_some(g)).collect();
         }
+        Some(order) => {
+            slots.push(Some(0));
+            slots.extend(order.iter().map(|g| Some(*g as usize)).filter(|g| g.is_some_and(|g| g < glyphs && g != 0)));
+            let mut i = 1;
+            while i < slots.len() {
+                for (_, part) in parts_of(slots[i].unwrap_or(0))? {
+                    if part < glyphs && !slots.contains(&Some(part)) {
+                        slots.push(Some(part));
+                    }
+                }
+                i += 1;
+            }
+            if slots.len() > 256 {
+                return Err("more letters than a simple font can number".into());
+            }
+        }
+    }
+    let new_of: BTreeMap<usize, usize> = slots.iter().enumerate().filter_map(|(n, o)| o.map(|g| (g, n))).collect();
+    let g_end = slots.len();
+    let metrics = be16(hhea, 34).ok_or_else(bad)? as usize;
+    let metric = |g: usize| -> Option<(u16, i16)> {
+        if g < metrics {
+            Some((be16(hmtx, g * 4)?, be16(hmtx, g * 4 + 2)? as i16))
+        } else {
+            Some((be16(hmtx, metrics.checked_sub(1)? * 4)?, be16(hmtx, metrics * 4 + (g - metrics) * 2)? as i16))
+        }
+    };
+    // points, contours, components and depth of a glyph, and the length of its instructions
+    fn stat(glyf: &[u8], offs: &dyn Fn(usize) -> Option<(usize, usize)>, g: usize, depth: usize) -> Option<(usize, usize, usize, usize, usize)> {
+        if depth > 8 {
+            return None;
+        }
+        let (a, b) = offs(g)?;
+        if b <= a {
+            return Some((0, 0, 0, 0, 0));
+        }
+        let d = glyf.get(a..b)?;
+        let nc = be16(d, 0)? as i16;
+        if nc >= 0 {
+            let nc = nc as usize;
+            let pts = if nc == 0 { 0 } else { be16(d, 10 + 2 * (nc - 1))? as usize + 1 };
+            let ins = be16(d, 10 + 2 * nc)? as usize;
+            return Some((pts, nc, 0, 0, ins));
+        }
+        let (mut pts, mut cons, mut dep, mut ins) = (0, 0, 0, 0);
+        let parts = components(d)?;
+        for (_, part) in &parts {
+            let (pp, pc, _, pd, _) = stat(glyf, offs, *part, depth + 1)?;
+            pts += pp;
+            cons += pc;
+            dep = dep.max(pd + 1);
+        }
+        // flags of the last component tell whether instructions follow
+        let mut p = 10;
+        loop {
+            let flags = be16(d, p)?;
+            p += 4 + if flags & 1 != 0 { 4 } else { 2 };
+            p += if flags & 0x8 != 0 {
+                2
+            } else if flags & 0x40 != 0 {
+                4
+            } else if flags & 0x80 != 0 {
+                8
+            } else {
+                0
+            };
+            if flags & 0x20 == 0 {
+                if flags & 0x100 != 0 {
+                    ins = be16(d, p).unwrap_or(0) as usize;
+                }
+                break;
+            }
+        }
+        Some((pts, cons, parts.len(), dep, ins))
     }
     let mut new_glyf: Vec<u8> = Vec::new();
     let mut new_loca: Vec<u8> = Vec::new();
-    for g in 0..glyphs {
+    let mut new_hmtx: Vec<u8> = Vec::new();
+    // maxPoints, maxContours, maxCompositePoints, maxCompositeContours, maxSizeOfInstructions, maxComponentElements, maxComponentDepth
+    let mut mx = [0usize; 7];
+    // box of the glyphs, widest advance, smallest left and right bearings, widest extent
+    let (mut bx0, mut by0, mut bx1, mut by1) = (i16::MAX, i16::MAX, i16::MIN, i16::MIN);
+    let (mut adv_max, mut lsb_min, mut rsb_min, mut ext_max) = (0u16, i16::MAX, i16::MAX, i16::MIN);
+    for slot in &slots {
         new_loca.extend((new_glyf.len() as u32).to_be_bytes());
-        if all.contains(&g) {
-            let (a, b) = (off(g).ok_or_else(bad)?, off(g + 1).ok_or_else(bad)?);
-            if b > a {
-                new_glyf.extend_from_slice(glyf.get(a..b).ok_or_else(bad)?);
-                while !new_glyf.len().is_multiple_of(4) {
-                    new_glyf.push(0);
+        let Some(g) = *slot else {
+            new_hmtx.extend([0, 0, 0, 0]);
+            continue;
+        };
+        let (adv, lsb) = metric(g).ok_or_else(bad)?;
+        new_hmtx.extend(adv.to_be_bytes());
+        new_hmtx.extend(lsb.to_be_bytes());
+        adv_max = adv_max.max(adv);
+        lsb_min = lsb_min.min(lsb);
+        let (a, b) = (off(g).ok_or_else(bad)?, off(g + 1).ok_or_else(bad)?);
+        let mut width = 0i32;
+        if b > a {
+            let mut d = glyf.get(a..b).ok_or_else(bad)?.to_vec();
+            let h: Vec<i16> = (1..5).map(|k| be16(&d, k * 2).map(|v| v as i16)).collect::<Option<_>>().ok_or_else(bad)?;
+            bx0 = bx0.min(h[0]);
+            by0 = by0.min(h[1]);
+            bx1 = bx1.max(h[2]);
+            by1 = by1.max(h[3]);
+            width = h[2] as i32 - h[0] as i32;
+            let (pts, cons, comps, dep, ins) = stat(glyf, &offs, g, 0).ok_or_else(bad)?;
+            if (be16(&d, 0).ok_or_else(bad)? as i16) < 0 {
+                mx[2] = mx[2].max(pts);
+                mx[3] = mx[3].max(cons);
+                mx[5] = mx[5].max(comps);
+                mx[6] = mx[6].max(dep);
+                for (at, part) in components(&d).ok_or_else(bad)? {
+                    let np = *new_of.get(&part).ok_or_else(bad)?;
+                    d[at..at + 2].copy_from_slice(&(np as u16).to_be_bytes());
                 }
+            } else {
+                mx[0] = mx[0].max(pts);
+                mx[1] = mx[1].max(cons);
+            }
+            mx[4] = mx[4].max(ins);
+            new_glyf.extend_from_slice(&d);
+            while !new_glyf.len().is_multiple_of(4) {
+                new_glyf.push(0);
             }
         }
+        let extent = lsb as i32 + width;
+        ext_max = ext_max.max(extent.clamp(i16::MIN as i32, i16::MAX as i32) as i16);
+        rsb_min = rsb_min.min((adv as i32 - extent).clamp(i16::MIN as i32, i16::MAX as i32) as i16);
     }
     new_loca.extend((new_glyf.len() as u32).to_be_bytes());
-    let metrics = be16(hhea, 34).ok_or_else(bad)? as usize;
-    let mut new_hmtx = Vec::with_capacity(hmtx.len());
-    for g in 0..glyphs {
-        let keep_it = all.contains(&g);
-        if g < metrics {
-            let (adv, lsb) = (be16(hmtx, g * 4).ok_or_else(bad)?, be16(hmtx, g * 4 + 2).ok_or_else(bad)?);
-            new_hmtx.extend(if keep_it { adv } else { 0 }.to_be_bytes());
-            new_hmtx.extend(if keep_it { lsb } else { 0 }.to_be_bytes());
-        } else {
-            let lsb = be16(hmtx, metrics * 4 + (g - metrics) * 2).ok_or_else(bad)?;
-            new_hmtx.extend(if keep_it { lsb } else { 0 }.to_be_bytes());
-        }
-    }
+    let none = bx0 > bx1;
     let mut new_head = head.to_vec();
     new_head.get_mut(50..52).ok_or_else(bad)?.copy_from_slice(&1u16.to_be_bytes());
     new_head.get_mut(8..12).ok_or_else(bad)?.copy_from_slice(&0u32.to_be_bytes());
+    for (k, v) in [bx0, by0, bx1, by1].iter().enumerate() {
+        new_head.get_mut(36 + k * 2..38 + k * 2).ok_or_else(bad)?.copy_from_slice(&(if none { 0 } else { *v }).to_be_bytes());
+    }
+    let mut new_hhea = hhea.to_vec();
+    let hh = [adv_max as i32, if none { 0 } else { lsb_min as i32 }, if none { 0 } else { rsb_min as i32 }, if none { 0 } else { ext_max as i32 }];
+    for (k, v) in hh.iter().enumerate() {
+        new_hhea.get_mut(10 + k * 2..12 + k * 2).ok_or_else(bad)?.copy_from_slice(&(*v as i16).to_be_bytes());
+    }
+    new_hhea.get_mut(34..36).ok_or_else(bad)?.copy_from_slice(&(g_end as u16).to_be_bytes());
+    let mut new_maxp = maxp.to_vec();
+    new_maxp.get_mut(4..6).ok_or_else(bad)?.copy_from_slice(&(g_end as u16).to_be_bytes());
+    if new_maxp.len() >= 32 {
+        for (k, at) in [6usize, 8, 10, 12, 26, 28, 30].iter().enumerate() {
+            new_maxp[*at..*at + 2].copy_from_slice(&(mx[k].min(65535) as u16).to_be_bytes());
+        }
+    }
     let mut out_tables: Vec<([u8; 4], Vec<u8>)> =
-        vec![(*b"glyf", new_glyf), (*b"head", new_head), (*b"hhea", hhea.to_vec()), (*b"hmtx", new_hmtx), (*b"loca", new_loca), (*b"maxp", maxp.to_vec())];
+        vec![(*b"glyf", new_glyf), (*b"head", new_head), (*b"hhea", new_hhea), (*b"hmtx", new_hmtx), (*b"loca", new_loca), (*b"maxp", new_maxp)];
+    if renumber.is_some() {
+        // codes are glyph numbers: the table of the font maps each code of the simple font to the glyph of that number
+        let mut cmap = vec![0u8, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 12, 0, 0, 1, 6, 0, 0];
+        cmap.extend((0..256usize).map(|c| if c < g_end { c as u8 } else { 0 }));
+        out_tables.push((*b"cmap", cmap));
+    }
     for t in [b"cvt ", b"fpgm", b"prep"] {
         if let Some(d) = tables.get(t) {
             out_tables.push((*t, d.to_vec()));
@@ -345,7 +514,7 @@ fn reference(d: &Dictionary, k: &[u8]) -> Option<ObjectId> {
 }
 
 /// The table to Unicode, with only the codes that are still shown.
-fn cut_to_unicode(text: &str, used: &BTreeSet<u32>) -> Result<String, String> {
+fn parse_to_unicode(text: &str) -> Result<(BTreeMap<u32, String>, usize), String> {
     let bad = || "a table to Unicode that cannot be read".to_string();
     let mut map: BTreeMap<u32, String> = BTreeMap::new();
     let mut digits = 4usize;
@@ -381,9 +550,13 @@ fn cut_to_unicode(text: &str, used: &BTreeSet<u32>) -> Result<String, String> {
             _ => i += 1,
         }
     }
+    Ok((map, digits))
+}
+
+fn write_to_unicode(map: &BTreeMap<u32, String>, digits: usize) -> String {
     let mut out = String::from("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n");
     out += &format!("1 begincodespacerange\n<{}> <{}>\nendcodespacerange\n", "0".repeat(digits), "F".repeat(digits));
-    let kept: Vec<(&u32, &String)> = map.iter().filter(|(c, _)| used.contains(c)).collect();
+    let kept: Vec<(&u32, &String)> = map.iter().collect();
     for chunk in kept.chunks(100) {
         out += &format!("{} beginbfchar\n", chunk.len());
         for (c, d) in chunk {
@@ -392,7 +565,139 @@ fn cut_to_unicode(text: &str, used: &BTreeSet<u32>) -> Result<String, String> {
         out += "endbfchar\n";
     }
     out += "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
-    Ok(out)
+    out
+}
+
+fn cut_to_unicode(text: &str, used: &BTreeSet<u32>) -> Result<String, String> {
+    let (map, digits) = parse_to_unicode(text)?;
+    let kept: BTreeMap<u32, String> = map.into_iter().filter(|(c, _)| used.contains(c)).collect();
+    Ok(write_to_unicode(&kept, digits))
+}
+
+/// A simple TrueType font whose codes are numbered by the glyphs (what LibreOffice writes: code 1 is the first letter
+/// that appears in the document, and so on). The numbers would tell how many letters the covered text brought and where
+/// a letter came back: every code is given anew in the order of what is still visible in the whole document, with
+/// new widths, table to Unicode and font program.
+fn cut_numbered(doc: &mut Document, f: ObjectId, fd: &Dictionary, desc: Option<&Dictionary>, u: &Usage) -> Result<(), String> {
+    if u.in_form.contains(&f) {
+        return Err("a font with codes in order of use, shown inside a form".into());
+    }
+    if fd.has(b"Encoding") {
+        return Err("a simple embedded font with an encoding of its own".into());
+    }
+    let ff = desc.and_then(|d| reference(d, b"FontFile2")).ok_or("a font program that is not a separate object")?;
+    let data = plain(doc, ff)?;
+    let order: Vec<u32> = u.order.get(&f).cloned().unwrap_or_default();
+    // the table of the font must map every code to the glyph of the same number
+    let cmap = sfnt_table(&data, b"cmap").ok_or("a font program without its table of codes")?;
+    let sub = (0..be16(cmap, 2).unwrap_or(0) as usize)
+        .find_map(|i| (be16(cmap, 4 + i * 8)? == 1 && be16(cmap, 6 + i * 8)? == 0).then(|| be32(cmap, 8 + i * 8)).flatten())
+        .ok_or("a font program whose codes are not glyph numbers")? as usize;
+    if be16(cmap, sub) != Some(0) {
+        return Err("a font program whose codes are not glyph numbers".into());
+    }
+    let gid = |c: u32| -> Option<u16> { cmap.get(sub + 6 + c as usize).map(|b| *b as u16) };
+    if order.iter().any(|c| *c > 255 || gid(*c) != Some(*c as u16)) {
+        return Err("a font program whose codes are not glyph numbers".into());
+    }
+    if order.contains(&0) {
+        return Err("a font that shows its glyph number 0".into());
+    }
+    // old code -> new code
+    let new_of: BTreeMap<u32, u32> = order.iter().enumerate().map(|(i, c)| (*c, i as u32 + 1)).collect();
+    // widths
+    let first = fd.get(b"FirstChar").ok().and_then(num).unwrap_or(0.0) as u32;
+    let widths: Vec<Object> = match fd.get(b"Widths").ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o) {
+        Some(Object::Array(w)) => w.clone(),
+        _ => return Err("a list of widths that cannot be read".into()),
+    };
+    let old_w = |c: u32| -> Option<Object> { c.checked_sub(first).and_then(|k| widths.get(k as usize)).and_then(|o| doc.dereference(o).ok().map(|(_, o)| o.clone())) };
+    let mut new_w = vec![old_w(0).unwrap_or(Object::Integer(0))];
+    for c in &order {
+        new_w.push(old_w(*c).ok_or("a letter whose width is not known")?);
+    }
+    // table to Unicode
+    let tu = reference(fd, b"ToUnicode");
+    let new_tu = match tu {
+        Some(t) => {
+            let text = String::from_utf8(plain(doc, t)?).map_err(|_| "a table to Unicode that cannot be read".to_string())?;
+            let (map, digits) = parse_to_unicode(&text)?;
+            let renumbered: BTreeMap<u32, String> = map.into_iter().filter_map(|(c, v)| new_of.get(&c).map(|n| (*n, v))).collect();
+            Some((t, write_to_unicode(&renumbered, digits)))
+        }
+        None => None,
+    };
+    let keep: BTreeSet<u16> = order.iter().map(|c| *c as u16).collect();
+    let order16: Vec<u16> = order.iter().map(|c| *c as u16).collect();
+    let cutd = cut_sfnt(&data, &keep, Some(&order16))?;
+    let n = cutd.len();
+    put_stream(doc, ff, cutd, Some(n))?;
+    if let Some((t, text)) = new_tu {
+        put_stream(doc, t, text.into_bytes(), None)?;
+    }
+    let fm = doc.get_dictionary_mut(f).map_err(|_| "a font that cannot be changed".to_string())?;
+    fm.set("FirstChar", Object::Integer(0));
+    fm.set("LastChar", Object::Integer(order.len() as i64));
+    fm.set("Widths", Object::Array(new_w));
+    recode(doc, f, &new_of)
+}
+
+/// Writes every string that a page shows with font `f` with new codes.
+fn recode(doc: &mut Document, f: ObjectId, map: &BTreeMap<u32, u32>) -> Result<(), String> {
+    for (_, pid) in doc.get_pages() {
+        let ops = decode(doc, pid).map_err(|_| "a page whose text cannot be read".to_string())?;
+        let res = match doc.get_page_resources(pid) {
+            Ok((Some(r), _)) => Some(r.clone()),
+            Ok((None, ids)) => ids.first().and_then(|i| doc.get_dictionary(*i).ok()).cloned(),
+            Err(_) => None,
+        };
+        let mut stack: Vec<bool> = vec![false];
+        let mut changed = false;
+        let mut out: Vec<Operation> = Vec::with_capacity(ops.len());
+        for mut op in ops {
+            match op.operator.as_str() {
+                "q" => stack.push(*stack.last().unwrap_or(&false)),
+                "Q" => {
+                    if stack.len() > 1 {
+                        stack.pop();
+                    }
+                }
+                "Tf" => {
+                    let id = op.operands.first().and_then(|n| res.as_ref().and_then(|r| r.get(b"Font").ok()).and_then(|o| dict_of(doc, o)).and_then(|fd| fd.get(name_of(n)).ok()));
+                    if let Some(s) = stack.last_mut() {
+                        *s = matches!(id, Some(Object::Reference(r)) if *r == f);
+                    }
+                }
+                "Tj" | "TJ" | "'" | "\"" if stack.last().copied().unwrap_or(false) => {
+                    let mut fix = |o: &mut Object| -> Result<(), String> {
+                        if let Object::String(b, _) = o {
+                            for c in b.iter_mut() {
+                                *c = *map.get(&(*c as u32)).ok_or("a letter that no text shows")? as u8;
+                            }
+                        }
+                        Ok(())
+                    };
+                    for o in op.operands.iter_mut() {
+                        match o {
+                            Object::Array(a) => a.iter_mut().try_for_each(&mut fix)?,
+                            o => fix(o)?,
+                        }
+                    }
+                    changed = true;
+                }
+                _ => {}
+            }
+            out.push(op);
+        }
+        if changed {
+            let bytes = lopdf::content::Content { operations: out }.encode().map_err(|_| "the page text could not be written".to_string())?;
+            let mut st = Stream::new(Dictionary::new(), bytes);
+            let _ = st.compress();
+            let id = doc.add_object(Object::Stream(st));
+            doc.get_object_mut(pid).and_then(|p| p.as_dict_mut()).map_err(|_| "the page cannot be changed".to_string())?.set("Contents", Object::Reference(id));
+        }
+    }
+    Ok(())
 }
 
 /// Cuts one font that a covered letter used. Err says why this kind of font cannot be cut.
@@ -446,7 +751,7 @@ pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<(), String> {
             if let Some(id) = file2 {
                 let keep: BTreeSet<u16> = used.iter().filter_map(|c| gid(*c)).collect();
                 let data = plain(doc, id)?;
-                let cutd = cut_sfnt(&data, &keep)?;
+                let cutd = cut_sfnt(&data, &keep, None)?;
                 let n = cutd.len();
                 put_stream(doc, id, cutd, Some(n))?;
             }
@@ -488,6 +793,11 @@ pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<(), String> {
                     }
                 }
             }
+            // the default width of the font program may say which letters its subset held: every shown code gets its own entry
+            let dw = dd.get(b"DW").ok().and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| num(o)).unwrap_or(1000.0);
+            for c in &used {
+                widths.entry(*c).or_insert(dw);
+            }
             let mut new_w: Vec<Object> = Vec::new();
             let mut run: Vec<u32> = Vec::new();
             let flush = |run: &mut Vec<u32>, new_w: &mut Vec<Object>, widths: &BTreeMap<u32, f64>| {
@@ -505,9 +815,8 @@ pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<(), String> {
             }
             flush(&mut run, &mut new_w, &widths);
             let dm = doc.get_dictionary_mut(d_id).map_err(|_| "a font that cannot be changed".to_string())?;
-            if dd.has(b"W") {
-                dm.set("W", Object::Array(new_w));
-            }
+            dm.set("W", Object::Array(new_w));
+            dm.remove(b"DW");
             if let Some(Object::Reference(cs)) = desc.as_ref().and_then(|d| d.get(b"CIDSet").ok()).cloned() {
                 let mut bits = plain(doc, cs)?;
                 for (i, b) in bits.iter_mut().enumerate() {
@@ -524,8 +833,11 @@ pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<(), String> {
         }
         b"Type1" | b"TrueType" | b"MMType1" => {
             let desc = fd.get(b"FontDescriptor").ok().and_then(|o| dict_of(doc, o)).cloned();
-            if desc.as_ref().is_some_and(|d| d.has(b"FontFile") || d.has(b"FontFile2") || d.has(b"FontFile3")) {
-                return Err("an embedded font that is not a composite TrueType font".into());
+            if desc.as_ref().is_some_and(|d| d.has(b"FontFile") || d.has(b"FontFile3")) {
+                return Err("an embedded font that is not a TrueType font".into());
+            }
+            if desc.as_ref().is_some_and(|d| d.has(b"FontFile2")) {
+                return cut_numbered(doc, f, &fd, desc.as_ref(), u);
             }
             if let Some(Object::Array(w)) = fd.get(b"Widths").ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o) {
                 let first = fd.get(b"FirstChar").ok().and_then(num).unwrap_or(0.0) as u32;
@@ -660,7 +972,7 @@ mod tests {
             assert!(has(&font, &outline_of(g)));
         }
         let keep: BTreeSet<u16> = [70u16, 71].into_iter().collect();
-        let cutf = cut_sfnt(&font, &keep).unwrap();
+        let cutf = cut_sfnt(&font, &keep, None).unwrap();
         assert!(has(&cutf, &outline_of(70)) && has(&cutf, &outline_of(71)));
         assert!(!has(&cutf, &outline_of(90)) && !has(&cutf, &outline_of(65)));
         assert!(cutf.len() < font.len() / 2);
@@ -670,6 +982,6 @@ mod tests {
     fn a_font_of_another_kind_is_refused() {
         let mut other = synthetic(8);
         other[..4].copy_from_slice(b"OTTO");
-        assert!(cut_sfnt(&other, &BTreeSet::new()).is_err());
+        assert!(cut_sfnt(&other, &BTreeSet::new(), None).is_err());
     }
 }

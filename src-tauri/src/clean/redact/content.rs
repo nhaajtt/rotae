@@ -66,6 +66,10 @@ struct Gs {
     rise: f64,
     tr: i64,
     tl: f64,
+    /// The rectangles that clip what is drawn now (numbers in the order the clips appear on the page).
+    clips: Vec<usize>,
+    /// Line width, in user space units.
+    lw: f64,
 }
 
 #[derive(Default, Debug)]
@@ -101,6 +105,15 @@ pub struct Walker<'a> {
     objs: Vec<Vec<Gl>>,
     obj_no: usize,
     pub plan: Plan,
+    /// Every clip of the page in the order it appears: its rectangle when it is one along the axes, whether something
+    /// visible lies partly or wholly outside it, whether it goes, whether an edge lies within an em of a covered text.
+    clip_rects: Vec<Option<Rect>>,
+    clip_cut: Vec<bool>,
+    clip_drop: Vec<bool>,
+    clip_near: Vec<bool>,
+    clip_no: usize,
+    /// Things that make the page worth a picture of its new self, not a failure of the layout.
+    pub soft: Vec<String>,
 }
 
 /// Lines and rectangles keep no end within this many points of a box that holds letters.
@@ -145,6 +158,9 @@ pub(super) struct Gl {
     pub st: Ts,
     /// The transformation of the page that stood when the letter was drawn.
     pub ctm: Mat,
+    /// Where it stands on the page, and the clips that were in force.
+    pub ab: Rect,
+    pub clips: Vec<usize>,
 }
 
 impl Gl {
@@ -281,6 +297,12 @@ impl<'a> Walker<'a> {
             objs: Vec::new(),
             obj_no: 0,
             plan: Plan::default(),
+            clip_rects: Vec::new(),
+            clip_cut: Vec::new(),
+            clip_drop: Vec::new(),
+            clip_near: Vec::new(),
+            clip_no: 0,
+            soft: Vec::new(),
         }
     }
 
@@ -324,17 +346,20 @@ impl<'a> Walker<'a> {
     /// the objects, `q` and `cm` around them), then written with what the whole page decided.
     pub fn run(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
         self.collect = true;
+        self.clip_no = 0;
         self.walk(ops.clone(), res, ctm)?;
-        self.plan = plan_page(&self.objs, self.boxes, self.page, self.whole_mode)?;
+        self.plan = plan_page(&mut self.objs, self.boxes, self.page, self.whole_mode)?;
+        self.decide_clips();
         self.collect = false;
         self.obj_no = 0;
+        self.clip_no = 0;
         self.stats = Stats { whole: self.plan.whole.clone(), expected_in_bands: self.plan.expected_in_bands, count_bands: self.plan.count_bands.clone(), ..Stats::default() };
         self.walk(ops, res, ctm)
     }
 
     fn walk(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
         let mut out: Vec<Operation> = Vec::with_capacity(ops.len());
-        let mut gs = Gs { ctm, font: None, fs: 0.0, tc: 0.0, tw: 0.0, th: 1.0, rise: 0.0, tr: 0, tl: 0.0 };
+        let mut gs = Gs { ctm, font: None, fs: 0.0, tc: 0.0, tw: 0.0, th: 1.0, rise: 0.0, tr: 0, tl: 0.0, clips: Vec::new(), lw: 1.0 };
         let mut stack: Vec<Gs> = Vec::new();
         let mut pend: Vec<Operation> = Vec::new();
         let mut clip = false;
@@ -360,6 +385,7 @@ impl<'a> Walker<'a> {
                         gs = s
                     }
                 }
+                "w" => gs.lw = nums(op, 1)?[0].abs(),
                 "cm" => {
                     let m = nums(op, 6)?;
                     gs.ctm = mul(&[m[0], m[1], m[2], m[3], m[4], m[5]], &gs.ctm);
@@ -377,11 +403,18 @@ impl<'a> Walker<'a> {
                     if self.hook_do(&gs.ctm, x, 0)? {
                         return unsure("a picture or a form under a box");
                     }
+                    if self.collect {
+                        let b = self.do_bounds(&gs.ctm, x);
+                        self.seen(&gs.clips, &b);
+                    }
                 }
                 "sh" => return unsure("a gradient that may lie under a box"),
                 "BI" => {
                     if meets(&bounds_of(&gs.ctm, 0.0, 0.0, 1.0, 1.0), self.boxes) {
                         return unsure("a picture inside the instructions");
+                    }
+                    if self.collect {
+                        self.seen(&gs.clips, &bounds_of(&gs.ctm, 0.0, 0.0, 1.0, 1.0));
                     }
                 }
                 "m" | "l" | "re" | "c" | "v" | "y" | "h" | "W" | "W*" => {
@@ -392,9 +425,48 @@ impl<'a> Walker<'a> {
                 }
                 "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "n" => {
                     let p = std::mem::take(&mut pend);
-                    let cut = self.cut_path(p, clip, &gs.ctm)?;
-                    clip = false;
+                    let paints = op.operator != "n";
+                    if paints && self.collect {
+                        if let Some(b) = path_bounds(&p, &gs.ctm, if matches!(op.operator.as_str(), "S" | "s" | "B" | "B*" | "b" | "b*") { gs.lw } else { 0.0 }) {
+                            self.seen(&gs.clips, &b);
+                        }
+                    }
+                    let mut clip_id = None;
+                    let mut p = p;
+                    if clip {
+                        let id = self.clip_no;
+                        self.clip_no += 1;
+                        let rect = clip_rect(&p, &gs.ctm);
+                        if self.collect {
+                            self.clip_rects.push(rect);
+                            self.clip_cut.push(false);
+                        } else if rect.is_none() {
+                            // a shape that is not a rectangle along the axes: kept when it is nowhere near a covered text
+                            if let Some(b) = path_bounds(&p, &gs.ctm, 0.0) {
+                                let near: Vec<Rect> = self.boxes.iter().map(|x| [x[0] - EDGE, x[1] - EDGE, x[2] + EDGE, x[3] + EDGE]).collect();
+                                if meets(&b, &near) || !self.touching(&b)?.is_empty() {
+                                    self.soft.push("a clip that is not a rectangle beside a covered text".to_string());
+                                }
+                            }
+                        } else if self.clip_near.get(id).copied().unwrap_or(false) {
+                            self.soft.push("a clip with an edge within an em of a covered text".to_string());
+                        }
+                        clip_id = Some(id);
+                        if rect.is_some() && self.clip_drop.get(id).copied().unwrap_or(false) && !super::planted("keep_clips") {
+                            // it cuts nothing that is visible: it goes, and the path is painted without it
+                            p.retain(|o| !o.operator.starts_with('W'));
+                            if !paints {
+                                p.clear();
+                            }
+                        }
+                        clip = false;
+                    }
+                    let is_clip_only = clip_id.is_some() && !paints;
+                    let cut = if is_clip_only { p } else { self.cut_path(p, false, &gs.ctm)? };
                     out.extend(cut);
+                    if let Some(id) = clip_id {
+                        gs.clips.push(id);
+                    }
                 }
                 "gs" => {
                     let name = a.first().and_then(|o| o.as_name().ok()).unwrap_or(b"");
@@ -415,6 +487,7 @@ impl<'a> Walker<'a> {
             self.push_plain(op, res, &mut out);
             i += 1;
         }
+        let out = idle_scopes(out);
         self.open_q = stack.len();
         // a note with the text of the page that is still in the new instructions: not sure
         #[cfg(test)]
@@ -427,6 +500,68 @@ impl<'a> Walker<'a> {
             }
         }
         Ok(out)
+    }
+
+    /// Something visible was drawn here (page space): every clip in force that does not hold it wholly cuts something.
+    fn seen(&mut self, clips: &[usize], b: &Rect) {
+        for &id in clips {
+            if let Some(Some(r)) = self.clip_rects.get(id) {
+                if !holds(r, b, 0.0) {
+                    self.clip_cut[id] = true;
+                }
+            }
+        }
+    }
+
+    fn do_bounds(&self, ctm: &Mat, x: Option<&lopdf::Stream>) -> Rect {
+        let unit = bounds_of(ctm, 0.0, 0.0, 1.0, 1.0);
+        let Some(s) = x else { return unit };
+        if s.dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) != Some(b"Form") {
+            return unit;
+        }
+        let arr = |k: &[u8], n: usize| -> Option<Vec<f64>> {
+            let v: Vec<f64> = match s.dict.get(k).ok().and_then(|o| self.doc.dereference(o).ok()).map(|(_, o)| o) {
+                Some(Object::Array(v)) => v.iter().map(|o| self.doc.dereference(o).ok().and_then(|(_, o)| num(o))).collect::<Option<Vec<_>>>()?,
+                _ => return None,
+            };
+            (v.len() == n).then_some(v)
+        };
+        let Some(bb) = arr(b"BBox", 4) else { return unit };
+        let m = arr(b"Matrix", 6).map_or(ID, |v| [v[0], v[1], v[2], v[3], v[4], v[5]]);
+        bounds_of(&mul(&m, ctm), bb[0].min(bb[2]), bb[1].min(bb[3]), bb[0].max(bb[2]), bb[1].max(bb[3]))
+    }
+
+    /// After the first walk and the plan: which clips cut nothing that stays visible (they go), and which have an
+    /// edge within an em of a covered letter. Letters of lines that are laid out anew do not count: they are written
+    /// anew inside their column. Only what stays visible decides, never the covered text itself.
+    fn decide_clips(&mut self) {
+        let n = self.clip_rects.len();
+        self.clip_drop = vec![false; n];
+        self.clip_near = vec![false; n];
+        for id in 0..n {
+            let Some(r) = self.clip_rects[id] else { continue };
+            let mut cut = self.clip_cut[id];
+            for (k, o) in self.objs.iter().enumerate() {
+                if self.plan.touched.get(k).copied().unwrap_or(false) {
+                    continue;
+                }
+                for g in o.iter().filter(|g| !g.blank && !g.removed() && g.clips.contains(&id)) {
+                    let slack = 0.15 * (g.ab[3] - g.ab[1]);
+                    if !holds(&[r[0], r[1] - slack, r[2], r[3] + slack], &g.ab, 0.5) {
+                        cut = true;
+                    }
+                }
+            }
+            self.clip_drop[id] = !cut;
+            let edges = [[r[0], r[1], r[0], r[3]], [r[2], r[1], r[2], r[3]], [r[0], r[1], r[2], r[1]], [r[0], r[3], r[2], r[3]]];
+            self.clip_near[id] = !self.clip_drop[id]
+                && self.objs.iter().flatten().filter(|g| g.hit && g.clips.contains(&id)).any(|g| {
+                    let e = g.ab[3] - g.ab[1];
+                    let z = [g.ab[0] - e, g.ab[1] - e, g.ab[2] + e, g.ab[3] + e];
+                    let hit = edges.iter().any(|s| s[0] <= z[2] && s[2] >= z[0] && s[1] <= z[3] && s[3] >= z[1]);
+                    hit
+                });
+        }
     }
 
     /// A path that is about to be painted. Straight lines and rectangles that run parallel to the page edges stay, but
@@ -845,6 +980,7 @@ impl<'a> Walker<'a> {
         }
         let outs = self.plan.out[k_obj].clone();
         let plan_drop = self.plan.drop[k_obj].clone();
+        let keep_blank = self.plan.keep[k_obj].clone();
         let exact_spaces = super::planted("exact_spaces");
         let (tc_ok, tw_ok) = (self.plan.tc_ok(entry.tc), self.plan.tw_ok(entry.tw));
         let mut em: Em = (entry.font.clone(), entry.fs, if tc_ok { entry.tc } else { 0.0 }, if tw_ok { entry.tw } else { 0.0 }, entry.th, entry.rise, entry.tr, entry.tl);
@@ -895,7 +1031,7 @@ impl<'a> Walker<'a> {
                 }
                 Ev::Glyph(gi) => {
                     let g = &gl[*gi];
-                    if g.removed() || plan_drop[*gi] || super::planted("drop_visible") {
+                    if (g.removed() && !keep_blank[*gi]) || plan_drop[*gi] || super::planted("drop_visible") {
                         continue;
                     }
                     let o = outs[*gi];
@@ -922,7 +1058,9 @@ impl<'a> Walker<'a> {
                     }
                     let cont = kern.is_some();
                     let same_state = want.0 == em.0 && want.1 == em.1 && want.2 == em.2 && want.3 == em.3 && want.5 == em.5 && want.6 == em.6;
-                    let kn = kern.map(|k| if k.abs() < 1e-6 { 0.0 } else { (k * 1000.0).round() / 1000.0 }).unwrap_or(0.0);
+                    // a program rounds the place of every letter, so the small kerns between two kept letters depend on where the line
+                    // had run before them, that is on the covered text: below eight thousandths of an em they are not kept
+                    let kn = kern.map(|k| if k.abs() < 8.0 { 0.0 } else { (k * 10.0).round() / 10.0 }).unwrap_or(0.0);
                     if cont && same_state {
                         if kn != 0.0 {
                             if !buf.is_empty() {
@@ -1045,6 +1183,7 @@ impl<'a> Walker<'a> {
                                     let code = ch.iter().fold(0u32, |a, b| (a << 8) | *b as u32);
                                     let Some(w) = self.font(res, &name).and_then(|f| f.width(code)) else { return unsure("a letter whose width is not known") };
                                     let space = !two && code == 32;
+                                    let blank = self.font(res, &name).map_or(code == 32, |f| f.is_blank(code));
                                     let mut adv = w + 1000.0 * gs.tc / gs.fs;
                                     if space {
                                         adv += 1000.0 * gs.tw / gs.fs;
@@ -1085,9 +1224,11 @@ impl<'a> Walker<'a> {
                                         kern: carry,
                                         fresh,
                                         space,
-                                        blank: code == 32,
+                                        blank,
                                         st,
                                         ctm: gs.ctm,
+                                        ab,
+                                        clips: gs.clips.clone(),
                                     });
                                     fresh = false;
                                     carry = 0.0;
@@ -1146,4 +1287,85 @@ pub(super) fn covers_enough(a: &Rect, b: &Rect) -> bool {
     let (wa, ha) = (a[2] - a[0], a[3] - a[1]);
     let x_ok = if wa < 1e-6 { a[0] >= b[0] && a[0] <= b[2] } else { ox > 0.1 * wa };
     x_ok && oy > 0.2 * ha.max(1e-9)
+}
+
+/// `inner` lies wholly inside `outer`, within `tol` points.
+fn holds(outer: &Rect, inner: &Rect, tol: f64) -> bool {
+    inner[0] >= outer[0] - tol && inner[1] >= outer[1] - tol && inner[2] <= outer[2] + tol && inner[3] <= outer[3] + tol
+}
+
+/// Takes out what a dropped clip leaves behind: a `q` ... `Q` pair that sets nothing itself (only other pairs and
+/// marks of the structure stand directly in it), and an `n` that ends no path. A page whose program wrote such a clip
+/// only because a covered word was too wide for its cell then reads as the page of a shorter word.
+fn idle_scopes(ops: Vec<Operation>) -> Vec<Operation> {
+    const NEUTRAL: [&str; 5] = ["BDC", "EMC", "BMC", "DP", "MP"];
+    const PATH: [&str; 9] = ["re", "m", "l", "c", "v", "y", "h", "W", "W*"];
+    let mut ops: Vec<Operation> = ops;
+    let mut prev: Option<String> = None;
+    ops.retain(|o| {
+        let keep = o.operator != "n" || prev.as_deref().is_some_and(|p| PATH.contains(&p));
+        prev = Some(o.operator.clone());
+        keep
+    });
+    let mut drop = vec![false; ops.len()];
+    // for every open `q`: its index and whether something other than a pair or a mark stands directly in it
+    let mut stack: Vec<(usize, bool)> = Vec::new();
+    for (i, o) in ops.iter().enumerate() {
+        match o.operator.as_str() {
+            "q" => stack.push((i, false)),
+            "Q" => {
+                if let Some((q, busy)) = stack.pop() {
+                    if !busy {
+                        drop[q] = true;
+                        drop[i] = true;
+                    }
+                }
+            }
+            op if NEUTRAL.contains(&op) => {}
+            _ => {
+                if let Some(t) = stack.last_mut() {
+                    t.1 = true;
+                }
+            }
+        }
+    }
+    let mut k = 0;
+    ops.retain(|_| {
+        k += 1;
+        !drop[k - 1]
+    });
+    ops
+}
+
+/// The page space bounds of everything a path draws, with half a line width on every side when it is stroked.
+fn path_bounds(ops: &[Operation], ctm: &Mat, lw: f64) -> Option<Rect> {
+    let mut b: Option<Rect> = None;
+    let mut add = |x: f64, y: f64| {
+        let q = bounds_of(ctm, x, y, x, y);
+        b = Some(match b {
+            None => q,
+            Some(o) => [o[0].min(q[0]), o[1].min(q[1]), o[2].max(q[2]), o[3].max(q[3])],
+        });
+    };
+    for o in ops {
+        let v: Vec<f64> = o.operands.iter().filter_map(num).collect();
+        match o.operator.as_str() {
+            "re" if v.len() == 4 => {
+                add(v[0], v[1]);
+                add(v[0] + v[2], v[1] + v[3]);
+            }
+            "m" | "l" | "c" | "v" | "y" => v.chunks(2).filter(|c| c.len() == 2).for_each(|c| add(c[0], c[1])),
+            _ => {}
+        }
+    }
+    let scale = (ctm[0] * ctm[3] - ctm[1] * ctm[2]).abs().sqrt();
+    let pad = lw * scale / 2.0;
+    b.map(|r| [r[0] - pad, r[1] - pad, r[2] + pad, r[3] + pad])
+}
+
+/// The rectangle of a clip that is one `re` and nothing else, when the page is not turned slantwise.
+fn clip_rect(ops: &[Operation], ctm: &Mat) -> Option<Rect> {
+    let axis = (ctm[1].abs() < 1e-9 && ctm[2].abs() < 1e-9) || (ctm[0].abs() < 1e-9 && ctm[3].abs() < 1e-9);
+    let paths: Vec<&Operation> = ops.iter().filter(|o| !o.operator.starts_with('W')).collect();
+    (axis && paths.len() == 1 && paths[0].operator == "re").then(|| path_bounds(ops, ctm, 0.0)).flatten()
 }

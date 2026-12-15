@@ -19,6 +19,10 @@ pub struct Font {
     pub descent: f64,
     /// Type3: glyph space to text space (the first number of the font matrix, times 1000).
     scale: f64,
+    /// Codes that the table to Unicode maps to a space: they leave no letter for a reader to count.
+    blank: std::collections::BTreeSet<u32>,
+    /// The font has a table to Unicode: it, not the code 32, says which codes are spaces.
+    has_unicode: bool,
 }
 
 fn num(o: &Object) -> Option<f64> {
@@ -72,9 +76,35 @@ fn procs_draw_text(doc: &Document, f: &Dictionary) -> bool {
 
 impl Font {
     pub fn load(doc: &Document, f: &Dictionary) -> Option<Font> {
+        let mut font = Self::load_widths(doc, f)?;
+        font.has_unicode = matches!(get(doc, f, b"ToUnicode"), Some(Object::Stream(_)));
+        font.blank = blank_codes(doc, f);
+        Some(font)
+    }
+
+    pub fn is_blank(&self, code: u32) -> bool {
+        if self.has_unicode {
+            self.blank.contains(&code)
+        } else {
+            code == 32
+        }
+    }
+
+    fn load_widths(doc: &Document, f: &Dictionary) -> Option<Font> {
         let sub = get(doc, f, b"Subtype").and_then(|o| o.as_name().ok()).unwrap_or(b"");
-        let mut font =
-            Font { two_byte: false, widths: BTreeMap::new(), default_width: 0.0, std: None, courier: false, std_only: false, ascent: 800.0, descent: -250.0, scale: 1.0 };
+        let mut font = Font {
+            two_byte: false,
+            widths: BTreeMap::new(),
+            default_width: 0.0,
+            std: None,
+            courier: false,
+            std_only: false,
+            ascent: 800.0,
+            descent: -250.0,
+            scale: 1.0,
+            blank: Default::default(),
+            has_unicode: false,
+        };
         let set_asc = |font: &mut Font, d: Option<&Dictionary>| {
             if let Some(d) = d {
                 if let Some(a) = get(doc, d, b"Ascent").and_then(num) {
@@ -182,4 +212,47 @@ impl Font {
         }
         Some(self.default_width)
     }
+}
+
+/// The codes that the table to Unicode of a font maps to a space.
+fn blank_codes(doc: &Document, f: &Dictionary) -> std::collections::BTreeSet<u32> {
+    let mut out = std::collections::BTreeSet::new();
+    let Some(Object::Stream(st)) = get(doc, f, b"ToUnicode") else { return out };
+    let Ok(bytes) = st.decompressed_content_with_limit(4 << 20) else { return out };
+    let text = String::from_utf8_lossy(&bytes);
+    let hex = |t: &str| t.strip_prefix('<').and_then(|t| t.strip_suffix('>')).and_then(|h| u32::from_str_radix(h, 16).ok());
+    let toks: Vec<&str> = text.split_whitespace().collect();
+    let mut i = 0;
+    while i < toks.len() {
+        match toks[i] {
+            "beginbfchar" => {
+                i += 1;
+                while i + 1 < toks.len() && toks[i] != "endbfchar" {
+                    if let (Some(c), Some(u)) = (hex(toks[i]), hex(toks[i + 1])) {
+                        if u == 0x20 || u == 0xA0 {
+                            out.insert(c);
+                        }
+                    }
+                    i += 2;
+                }
+            }
+            "beginbfrange" => {
+                i += 1;
+                while i + 2 < toks.len() && toks[i] != "endbfrange" {
+                    if let (Some(lo), Some(hi), Some(u)) = (hex(toks[i]), hex(toks[i + 1]), hex(toks[i + 2])) {
+                        if hi >= lo && hi - lo < 70000 {
+                            for k in 0..=(hi - lo) {
+                                if u + k == 0x20 || u + k == 0xA0 {
+                                    out.insert(lo + k);
+                                }
+                            }
+                        }
+                    }
+                    i += 3;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    out
 }
