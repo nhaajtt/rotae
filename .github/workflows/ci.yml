@@ -4,7 +4,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, next]
     paths-ignore: ['website/**', 'docs/**', 'film/**', '**.md']
   pull_request:
 
