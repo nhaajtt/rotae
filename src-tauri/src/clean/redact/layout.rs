@@ -14,7 +14,7 @@
 //!   centred there); the first and the last item both stand at such places (justified or a full line: the groups stand
 //!   from both sides and the cover fills what is between, which is the width of the line minus the visible text).
 //!   "Other lines" are untouched ones and touched ones with a different covered text: the same covered text twice
-//!   proves nothing. Columns (a gap of an em or more) each go by themselves; beside a covered text the size of a gap
+//!   proves nothing. Columns (a gap of an em, or half an em where other lines start) go by themselves; beside a covered text the size of a gap
 //!   follows from the covered text, so there a column begins only where other lines show one (a start or an end of
 //!   at least two of them).
 //! - A covered text that stands alone in its part of the line (a cell) is covered over its column as the other lines
@@ -51,6 +51,8 @@ const KERN: f64 = 0.15;
 pub const KERN_KEEP: f64 = 0.008;
 /// A gap of this size or more begins a new group (a column).
 const COLUMN: f64 = 1.0;
+/// The smallest gap before a letter that stands where other lines start which is the gap between two columns.
+const GUTTER: f64 = 0.5;
 /// Two items keep at least this much between them, in em.
 const CLEAR: f64 = 0.1;
 /// How much wider than the other spaces of its line a space after a full stop can be.
@@ -92,8 +94,10 @@ pub struct LineMap {
     pub plo: f64,
     pub phi: f64,
     pub em: f64,
-    /// Old and new place along the line of the ends of groups.
+    /// Old and new place along the line of the ends of groups: the start and the end of each.
     pub bounds: Vec<(f64, f64)>,
+    /// The same for the ends of the words inside the groups.
+    pub words: Vec<(f64, f64)>,
     /// Old start, old end, new cover start and new cover end of every covered run.
     pub runs: Vec<(f64, f64, f64, f64)>,
 }
@@ -619,7 +623,18 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
     if e.iter().zip(&gm).any(|(e, m)| *e < -KERN * m.em - 0.01) {
         return unsure("letters that run backwards on a line with covered letters");
     }
-    let wide_gap = |i: usize| e[i] >= COLUMN * gm[i].em && !glue[i];
+    // a space at the end of a line can hang into the gap between two columns and make it look smaller than an em, or a
+    // line a little too long comes near the next: where other lines start, half an em from the last letter is enough
+    let gutter = |i: usize| {
+        let Some(j) = (0..=i).rev().find(|j| !gm[*j].g.blank) else { return false };
+        j < i
+            && !gm[j].cut
+            && !gm[i + 1].g.blank
+            && gm[i + 1].x - gm[j].x - gm[j].nat >= GUTTER * gm[j].em
+            && anchor(&ctx.starts, ang, gm[i + 1].x, me, SAME).is_some()
+            && !super::planted("small_gutter")
+    };
+    let wide_gap = |i: usize| (e[i] >= COLUMN * gm[i].em && !glue[i]) || gutter(i);
     // the margins of the text, as the page shows them
     let lm = ctx.plain.iter().filter(|p| p.0 == ang).map(|p| p.1).fold(pa + INSET, f64::min);
     let rm = ctx.plain.iter().filter(|p| p.0 == ang).map(|p| p.2).fold(pz - INSET, f64::max);
@@ -637,7 +652,7 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
         let (l, r) = (pa + INSET, pz - INSET);
         let em = gm.iter().map(|m| m.em).fold(0.0, f64::max);
         let (lo, hi) = (gm[0].x, gm[n - 1].x + gm[n - 1].adv);
-        let mut map = LineMap { dx, dy, plo: f64::MAX, phi: f64::MIN, em, bounds: Vec::new(), runs: vec![(lo, hi, l, r)] };
+        let mut map = LineMap { dx, dy, plo: f64::MAX, phi: f64::MIN, em, bounds: Vec::new(), words: Vec::new(), runs: vec![(lo, hi, l, r)] };
         for m in &gm {
             map.plo = map.plo.min(m.p.perp);
             map.phi = map.phi.max(m.p.perp);
@@ -867,7 +882,7 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
         }
     }
     // the covers
-    let mut map = LineMap { dx, dy, plo: f64::MAX, phi: f64::MIN, em: gm.iter().map(|m| m.em).fold(0.0, f64::max), bounds: Vec::new(), runs: Vec::new() };
+    let mut map = LineMap { dx, dy, plo: f64::MAX, phi: f64::MIN, em: gm.iter().map(|m| m.em).fold(0.0, f64::max), bounds: Vec::new(), words: Vec::new(), runs: Vec::new() };
     for m in &gm {
         map.plo = map.plo.min(m.p.perp);
         map.phi = map.phi.max(m.p.perp);
@@ -880,6 +895,16 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
             Kind::Group => {
                 map.bounds.push((so, pos[t].0));
                 map.bounds.push((eo, pos[t].1));
+                let apart = |j: usize| gm[j].g.blank || e[j] >= KERN * gm[j].em;
+                for j in (it.lo..=it.hi).filter(|j| !gm[*j].g.blank) {
+                    let new = pos[t].0 + rel[j];
+                    if j == it.lo || apart(j - 1) {
+                        map.words.push((gm[j].x, new));
+                    }
+                    if j == it.hi || apart(j) {
+                        map.words.push((gm[j].x + gm[j].nat, new + gm[j].nat));
+                    }
+                }
             }
             Kind::Run => {
                 let (mut l, mut r) = pos[t];
@@ -924,6 +949,26 @@ impl LineMap {
             c.iter().map(|p| p.0).fold(f64::MIN, f64::max),
             c.iter().map(|p| p.1).fold(f64::MIN, f64::max),
         ]
+    }
+}
+
+impl LineMap {
+    /// The rectangle of the page in which the letters of the line stood.
+    pub fn place(&self) -> Rect {
+        let ends = self.bounds.iter().flat_map(|c| [c.0]).chain(self.runs.iter().flat_map(|r| [r.0, r.1]));
+        let (a, z) = ends.fold((f64::MAX, f64::MIN), |v, e| (v.0.min(e), v.1.max(e)));
+        self.part(a, z)
+    }
+
+    /// The rectangles in which the covered texts of the line stood.
+    pub fn covered(&self) -> Vec<Rect> {
+        self.runs.iter().map(|r| self.part(r.0, r.1)).collect()
+    }
+
+    fn part(&self, a: f64, z: f64) -> Rect {
+        let (lo, hi) = (self.plo + 0.25 * self.em, self.phi - 0.4 * self.em);
+        let c = [(a, lo), (z, lo), (z, hi), (a, hi)].map(|(x, p)| frame_to_page(self.dx, self.dy, x, p));
+        c.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, p| [r[0].min(p.0), r[1].min(p.1), r[2].max(p.0), r[3].max(p.1)])
     }
 }
 

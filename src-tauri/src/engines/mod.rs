@@ -66,6 +66,12 @@ pub enum Action {
         /// Office: also remove cell notes and speaker notes.
         #[serde(default)]
         remove_notes: bool,
+        /// PDF: the areas to cover, by page.
+        #[serde(default)]
+        pages: Vec<CoverPage>,
+        /// PDF: cover the whole line of every area, so that the length of what stood there cannot be told.
+        #[serde(default)]
+        whole_lines: bool,
     },
     ExtractAudio {
         to: String,
@@ -261,6 +267,13 @@ pub struct CoverBox {
     pub style: String,
 }
 
+/// The areas to cover on one page of a PDF (0 is the first), as fractions of the page as it is shown.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct CoverPage {
+    pub page: usize,
+    pub rects: Vec<[f64; 4]>,
+}
+
 /// Runs one action on one file (or on all files for `Merge`). Returns created files.
 pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec<PathBuf>> {
     if let Action::Merge = action {
@@ -275,8 +288,8 @@ pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec
     if let Action::Custom { command } = action {
         return custom(&paths[0], command);
     }
-    if let Action::Clean { remove_credentials, boxes, keep_markup, remove_notes } = action {
-        return crate::clean::run_action(paths, *remove_credentials, boxes, *keep_markup, *remove_notes, progress);
+    if matches!(action, Action::Clean { .. }) {
+        return crate::clean::run_action(paths, action, progress);
     }
     if let Action::Slideshow { seconds } = action {
         return media::slideshow(paths, *seconds, progress);

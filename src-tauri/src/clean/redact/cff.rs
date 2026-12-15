@@ -4,6 +4,11 @@
 //! a font name ("ABCDEF+") become fixed, and the box of the font is that of the glyphs that stay, so that neither says
 //! which letters the covered text had.
 
+use read_fonts::ps::{
+    cff::{charset::Charset, CffFontRef},
+    charstring::{CommandSink, ControlBoundsSink},
+};
+use read_fonts::types::{Fixed, GlyphId};
 use std::ops::Range;
 
 fn be16(b: &[u8], at: usize) -> Option<u16> {
@@ -231,23 +236,58 @@ fn with_box(cff: &[u8], bbox: [i64; 4]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-struct Nop;
-impl ttf_parser::OutlineBuilder for Nop {
-    fn move_to(&mut self, _: f32, _: f32) {}
-    fn line_to(&mut self, _: f32, _: f32) {}
-    fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
-    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
-    fn close(&mut self) {}
+/// A CFF program that is read: its glyphs, their names and their outlines.
+pub struct Glyphs<'a> {
+    font: CffFontRef<'a>,
+    names: Option<Charset<'a>>,
+}
+
+impl<'a> Glyphs<'a> {
+    pub fn new(cff: &'a [u8]) -> Option<Glyphs<'a>> {
+        let font = CffFontRef::new_cff(cff, 0, None).ok()?;
+        u16::try_from(font.num_glyphs()).ok().filter(|n| *n > 0)?;
+        Some(Glyphs { names: font.charset(), font })
+    }
+
+    pub fn count(&self) -> u16 {
+        self.font.num_glyphs() as u16
+    }
+
+    /// The character id of a glyph of a CID-keyed program.
+    fn cid(&self, g: u16) -> Option<u16> {
+        self.font.is_cid().then(|| self.names.as_ref()?.string_id(GlyphId::from(g))).flatten().map(|s| s.to_u16())
+    }
+
+    pub fn name(&self, g: u16) -> Option<String> {
+        if self.font.is_cid() {
+            return None;
+        }
+        let name = self.font.string(self.names.as_ref()?.string_id(GlyphId::from(g))?)?;
+        std::str::from_utf8(name).ok().map(str::to_string)
+    }
+
+    /// The glyph of a code in the encoding of the program itself.
+    pub fn code(&self, c: u8) -> Option<u16> {
+        self.font.encoding()?.map(c).and_then(|g| u16::try_from(g.to_u32()).ok())
+    }
+
+    /// The box round the points of a glyph in the measure of the program; nothing for a glyph without an outline.
+    pub fn bounds(&self, g: u16) -> Option<Option<[f64; 4]>> {
+        let sub = self.font.subfont(self.font.subfont_index(GlyphId::from(g))?, &[]).ok()?;
+        let mut sink = ControlBoundsSink::new();
+        self.font.evaluate_charstring(&sub, GlyphId::from(g), &[], &mut sink).ok()?;
+        Some(sink.bounding_box().map(|b| [b.x_min, b.y_min, b.x_max, b.y_max].map(|v| v.to_f64())))
+    }
 }
 
 /// The glyph number of every character id of a CID-keyed program (for one that is not, a character id is the glyph
 /// number), and how many glyphs it has.
 pub fn glyphs_of_cids(cff: &[u8]) -> Result<(std::collections::BTreeMap<u32, u16>, u16), String> {
-    let t = ttf_parser::cff::Table::parse(cff).ok_or("a CFF font program that cannot be read")?;
-    let n = t.number_of_glyphs();
+    let t = Glyphs::new(cff).ok_or("a CFF font program that cannot be read")?;
+    let n = t.count();
     let mut m = std::collections::BTreeMap::new();
     for g in 0..n {
-        let cid = t.glyph_cid(ttf_parser::GlyphId(g)).unwrap_or(g);
+        let cid = t.cid(g).unwrap_or(g);
         if m.insert(cid as u32, g).is_some() {
             return Err("a CFF font program that names one character twice".into());
         }
@@ -255,9 +295,74 @@ pub fn glyphs_of_cids(cff: &[u8]) -> Result<(std::collections::BTreeMap<u32, u16
     Ok((m, n))
 }
 
-/// A program cut down to the glyphs `gids` (old numbers, none of them 0, each once): glyph k of the new program is
+/// Stands in a list of glyphs for one that the program does not hold and that shows nothing (a space).
+pub const EMPTY: u16 = u16::MAX;
+
+/// The lines and curves of a glyph.
+#[derive(Default)]
+struct Lines(super::type1::Outline);
+impl CommandSink for Lines {
+    fn move_to(&mut self, x: Fixed, y: Fixed) {
+        self.0.pieces.push(vec![(x.to_f64(), y.to_f64())]);
+        self.0.moves.push(true);
+    }
+    fn line_to(&mut self, x: Fixed, y: Fixed) {
+        self.0.pieces.push(vec![(x.to_f64(), y.to_f64())]);
+        self.0.moves.push(false);
+    }
+    fn curve_to(&mut self, ax: Fixed, ay: Fixed, bx: Fixed, by: Fixed, x: Fixed, y: Fixed) {
+        self.0.pieces.push([(ax, ay), (bx, by), (x, y)].map(|p| (p.0.to_f64(), p.1.to_f64())).to_vec());
+        self.0.moves.push(false);
+    }
+    fn close(&mut self) {}
+}
+
+/// The glyphs written anew from their outlines, for what the subsetter does not take: old programs with instructions
+/// that nobody uses any more, glyphs that are wanted twice, slanted programs (the slant goes into the outlines).
+fn redrawn(cff: &[u8], gids: &[u16]) -> Option<Vec<u8>> {
+    let t = Glyphs::new(cff)?;
+    if t.font.is_cid() {
+        return None;
+    }
+    let m = matrix(cff)?;
+    let m = [m[0], m[1], m[2], m[3]].map(|v| v * 1000.0).map(|v| if (v - v.round()).abs() < 1e-9 { v.round() } else { v });
+    let mut out = vec![super::type1::glyph(&Default::default(), &m)?];
+    for &g in gids {
+        let mut l = Lines::default();
+        if g != EMPTY {
+            let sub = t.font.subfont(0, &[]).ok()?;
+            l.0.width = t.font.evaluate_charstring(&sub, GlyphId::from(g), &[], &mut l).ok()?.map_or(0.0, |w| w.to_f64());
+        }
+        out.push(super::type1::glyph(&l.0, &m)?);
+    }
+    super::type1::cff(&out)
+}
+
+/// The matrix of the program for all glyphs, when it does not shift them.
+fn matrix(cff: &[u8]) -> Option<[f64; 4]> {
+    let (_, after_names) = index(cff, *cff.get(2)? as usize)?;
+    let (tops, _) = index(cff, after_names)?;
+    let top = cff.get(tops.first()?.clone())?;
+    let m: Vec<f64> = match dict(top)?.iter().find(|e| e.1 == 1207) {
+        Some((a, _)) => a.iter().map(|a| real(&top[a.clone()])).collect::<Option<_>>()?,
+        None => return Some([0.001, 0.0, 0.0, 0.001]),
+    };
+    (m.len() == 6 && m[4] == 0.0 && m[5] == 0.0).then(|| [m[0], m[1], m[2], m[3]])
+}
+
+/// A program cut down to the glyphs `gids` (old numbers, none of them 0): glyph k of the new program is
 /// `gids[k - 1]`, glyph 0 is the empty one. Also returns the box of the glyphs that stay, in thousandths of the size.
 pub fn cut(cff: &[u8], gids: &[u16]) -> Result<(Vec<u8>, [f64; 4]), String> {
+    if gids.contains(&0) {
+        return Err("a font that shows its glyph number 0".into());
+    }
+    let simple = cut_plain(cff, gids);
+    let Err(why) = simple else { return simple };
+    let new = redrawn(cff, gids).ok_or(why)?;
+    cut_plain(&new, &(1..=gids.len() as u16).collect::<Vec<_>>())
+}
+
+fn cut_plain(cff: &[u8], gids: &[u16]) -> Result<(Vec<u8>, [f64; 4]), String> {
     let bad = || "a CFF font program that cannot be cut".to_string();
     let mut remap = subsetter::GlyphRemapper::new();
     for (k, g) in gids.iter().enumerate() {
@@ -274,13 +379,13 @@ pub fn cut(cff: &[u8], gids: &[u16]) -> Result<(Vec<u8>, [f64; 4]), String> {
     fix_tags(&mut new, &names);
     fix_tags(&mut new, &strings);
     // the scale of the glyphs: one matrix for all, without turn or shift
-    let t = ttf_parser::cff::Table::parse(&new).ok_or_else(bad)?;
-    let m = t.matrix();
-    if m.ky != 0.0 || m.kx != 0.0 || m.tx != 0.0 || m.ty != 0.0 || m.sx <= 0.0 || m.sy <= 0.0 {
-        return Err("a CFF font program with a turned or shifted matrix".into());
-    }
+    let t = Glyphs::new(&new).ok_or_else(bad)?;
     let top = &new[tops.first().ok_or_else(bad)?.clone()];
     let entries = dict(top).ok_or_else(bad)?;
+    let m = matrix(&new).unwrap_or_default();
+    if m[1] != 0.0 || m[2] != 0.0 || m[0] <= 0.0 || m[3] <= 0.0 {
+        return Err("a CFF font program with a turned or shifted matrix".into());
+    }
     if let Some(at) = entries.iter().find(|e| e.1 == 1236).and_then(|(a, _)| a.first()).and_then(|a| int(&top[a.clone()])) {
         let (fds, _) = index(&new, at as usize).ok_or_else(bad)?;
         for r in fds {
@@ -295,19 +400,15 @@ pub fn cut(cff: &[u8], gids: &[u16]) -> Result<(Vec<u8>, [f64; 4]), String> {
     }
     let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
     for g in 1..=gids.len() as u16 {
-        match t.outline(ttf_parser::GlyphId(g), &mut Nop) {
-            Ok(r) => {
-                x0 = x0.min(r.x_min as i64);
-                y0 = y0.min(r.y_min as i64);
-                x1 = x1.max(r.x_max as i64);
-                y1 = y1.max(r.y_max as i64);
-            }
-            Err(e) if format!("{e:?}") == "ZeroBBox" => {}
-            Err(_) => return Err(bad()),
+        if let Some(b) = t.bounds(g).ok_or_else(bad)? {
+            x0 = x0.min(b[0].floor() as i64);
+            y0 = y0.min(b[1].floor() as i64);
+            x1 = x1.max(b[2].ceil() as i64);
+            y1 = y1.max(b[3].ceil() as i64);
         }
     }
     let bbox = if x0 > x1 { [0, 0, 0, 0] } else { [x0, y0, x1, y1] };
-    let (sx, sy) = (m.sx as f64 * 1000.0, m.sy as f64 * 1000.0);
+    let (sx, sy) = (m[0] * 1000.0, m[3] * 1000.0);
     let new = with_box(&new, bbox).ok_or_else(bad)?;
     Ok((new, [bbox[0] as f64 * sx, bbox[1] as f64 * sy, bbox[2] as f64 * sx, bbox[3] as f64 * sy].map(|v| (v * 1000.0).round() / 1000.0)))
 }

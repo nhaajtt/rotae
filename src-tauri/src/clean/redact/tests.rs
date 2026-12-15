@@ -327,7 +327,7 @@ fn the_original_is_only_read() {
     let bytes = build(&page(LINE));
     std::fs::write(&src, &bytes).unwrap();
     let out = d.join("a-clean.pdf");
-    redact_to_file(&src, &out, &req(vec![secret_box()])).unwrap();
+    redact_to_file(&src, &out, &req(vec![secret_box()]), true).unwrap();
     assert_eq!(std::fs::read(&src).unwrap(), bytes);
     assert!(out.exists() && !d.join("a-clean.part").exists());
 }
@@ -349,19 +349,21 @@ fn kind_is_picture(o: &Outcome, why: &str) -> bool {
 }
 
 #[test]
-fn a_form_moved_by_its_matrix_or_with_hidden_text_makes_the_page_a_picture() {
+fn a_form_moved_by_its_matrix_or_with_hidden_text_is_covered_like_the_page() {
     let sb = secret_box();
     // the form's own box lies far from the word; its matrix moves it onto the word
     let mut p = page("/Fm Do");
     p.form = Some(("BT /F1 12 Tf 0 0 Td (SECRET) Tj ET".into(), [0, 0, 60, 20], Some(vec![1.0, 0.0, 0.0, 1.0, 72.0 + hw("Alpha ", 12.0), 700.0])));
-    assert!(kind_is_picture(&run_one(&p, vec![sb]), "under a box"));
+    let o = run_one(&p, vec![sb]);
+    assert!(matches!(o.pages[0].kind, Kind::Text { letters: 6, .. }), "{:?}", o.pages);
+    assert_eq!(found_by(&o.pdf, "SECRET"), Vec::<&str>::new());
     p.form = Some(("BT /F1 12 Tf 0 0 Td (SECRET) Tj ET".into(), [0, 0, 60, 20], Some(vec![1.0, 0.0, 0.0])));
     assert!(kind_is_picture(&run_one(&p, vec![sb]), "matrix"));
     // a form far from the box, with a hidden text layer
     let mut p = page(&format!("{LINE} /Fm Do"));
     p.form = Some(("BT 3 Tr /F1 12 Tf 300 400 Td (HIDDENFORM) Tj ET".into(), [0, 300, 612, 500], None));
     let o = run_one(&p, vec![sb]);
-    assert!(kind_is_picture(&o, "invisible text inside a form"), "{:?}", o.pages);
+    assert!(matches!(o.pages[0].kind, Kind::Text { hidden_letters: 10, .. }), "{:?}", o.pages);
     assert_eq!(found_by(&o.pdf, "HIDDENFORM"), Vec::<&str>::new());
     // a form far from the box with visible text only is left alone
     p.form = Some(("BT /F1 12 Tf 300 400 Td (VISIBLEFORM) Tj ET".into(), [0, 0, 612, 100], None));
@@ -409,20 +411,25 @@ fn the_cover_is_drawn_last_outside_every_state() {
 }
 
 #[test]
-fn curves_and_notes_under_a_box_make_the_page_a_picture() {
+fn curves_and_slanted_lines_that_reach_under_a_box_make_the_page_a_picture() {
     let sb = secret_box();
     let x = 72.0 + hw("Alpha ", 12.0) + 5.0;
     let curve = format!("{LINE} {x} 698 m {} 712 {} 690 {} 705 c S", x + 5.0, x + 10.0, x + 15.0);
     assert!(kind_is_picture(&run_one(&page(&curve), vec![sb]), "curves"));
-    let slanted = format!("{LINE} {x} 698 m {} 705 l S", x + 15.0);
+    let slanted = format!("{LINE} {x} 698 m {} 745 l S", x + 15.0);
     assert!(kind_is_picture(&run_one(&page(&slanted), vec![sb]), "slanted"), "a slanted line with an end under a box is not cut");
+    // one that lies wholly under the box goes with the letters
+    let o = run_one(&page(&format!("{LINE} {x} 700 m {} 705 l S", x + 15.0)), vec![sb]);
+    assert!(matches!(o.pages[0].kind, Kind::Text { .. }) && !String::from_utf8_lossy(&unpack(&o.pdf)).contains("700.0 m"), "{:?}", o.pages);
     let line = format!("{LINE} {x} 698 m {} 698 l S 0 0 100 20 re f", x + 15.0);
     assert!(matches!(run_one(&page(&line), vec![sb]).pages[0].kind, Kind::Text { .. }), "straight lines and rectangles may stay under the cover");
     let mut p = page(LINE);
     p.annot = Some([x as i64, 695, x as i64 + 20, 712]);
-    assert!(kind_is_picture(&run_one(&p, vec![sb]), "annotation"));
-    p.annot = Some([300, 100, 320, 120]);
-    assert!(matches!(run_one(&p, vec![sb]).pages[0].kind, Kind::Text { .. }), "a note far from the box is left alone");
+    for place in [p.annot, Some([300, 100, 320, 120])] {
+        p.annot = place;
+        let o = run_one(&p, vec![sb]);
+        assert!(matches!(o.pages[0].kind, Kind::Text { .. }) && !String::from_utf8_lossy(&unpack(&o.pdf)).contains("Annot"), "a note goes wherever it is: {:?}", o.pages);
+    }
 }
 
 #[test]
@@ -526,16 +533,16 @@ fn an_existing_file_is_never_replaced_and_no_temporary_file_stays() {
     std::fs::write(&src, build(&page(LINE))).unwrap();
     let out = d.join("a-clean.pdf");
     std::fs::write(&out, b"mine").unwrap();
-    assert!(redact_to_file(&src, &out, &req(vec![secret_box()])).is_err());
+    assert!(redact_to_file(&src, &out, &req(vec![secret_box()]), true).is_err());
     assert_eq!(std::fs::read(&out).unwrap(), b"mine");
     // a file that is called like the old temporary name belongs to the person too
     std::fs::remove_file(&out).unwrap();
     std::fs::write(d.join("a-clean.part"), b"theirs").unwrap();
-    redact_to_file(&src, &out, &req(vec![secret_box()])).unwrap();
+    redact_to_file(&src, &out, &req(vec![secret_box()]), true).unwrap();
     assert_eq!(std::fs::read(d.join("a-clean.part")).unwrap(), b"theirs");
     // a request that fails leaves nothing behind
     let bad = d.join("b-clean.pdf");
-    assert!(redact_to_file(&src, &bad, &[Request { page: 9, rects: vec![secret_box()], whole_lines: false }]).is_err());
+    assert!(redact_to_file(&src, &bad, &[Request { page: 9, rects: vec![secret_box()], whole_lines: false }], true).is_err());
     let names: Vec<String> = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert!(!names.iter().any(|n| n.ends_with(".part") && n != "a-clean.part") && !bad.exists(), "{names:?}");
 }
@@ -595,6 +602,10 @@ fn the_same_page_from_a_real_program_in_the_repository_gives_the_same_copy() {
 }
 
 fn real_pages(root: &std::path::Path) {
+    // a planted fault may be named from outside, to find the names that show it
+    if let Ok(f) = std::env::var("ROTAE_REAL_FAULT") {
+        FAULT.with(|v| v.set(f.leak()));
+    }
     let bad = real_bad(root, &std::env::var("ROTAE_REAL_ONLY").unwrap_or_default());
     assert!(bad.is_empty(), "{bad:?}");
 }
@@ -614,14 +625,17 @@ fn codes_in_their_old_order_and_the_box_of_the_maker_are_seen_on_real_pages() {
 
 /// TeX writes the gaps between letters as whole numbers and moves from word to word by steps that were rounded, and
 /// gives the gap after a full stop more than any other: each of these says something of the length of a covered name
-/// when it is taken as it is.
+/// when it is taken as it is. LibreOffice lets the space at the end of a line hang into the gap between two columns.
 #[test]
-fn rounded_steps_and_the_gap_after_a_stop_are_seen_on_real_tex_pages() {
+fn rounded_steps_the_gap_after_a_stop_and_hanging_spaces_are_seen_on_real_pages() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real-tex");
     assert_eq!(real_bad(&root, ""), Vec::<String>::new());
-    for fault in ["fine_places", "no_stop_glue", "fine_kerns"] {
+    let gutter = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real-gutter");
+    assert_eq!(real_bad(&gutter, ""), Vec::<String>::new());
+    for fault in ["fine_places", "no_stop_glue", "fine_kerns", "small_gutter"] {
+        let root = if fault == "small_gutter" { &gutter } else { &root };
         FAULT.with(|f| f.set(fault));
-        let bad = real_bad(&root, "");
+        let bad = real_bad(root, "");
         FAULT.with(|f| f.set(""));
         assert!(bad.iter().any(|b| b.contains(": equal ")), "planted fault {fault}: every copy still equal: {bad:?}");
     }
@@ -645,7 +659,7 @@ fn real_bad(root: &std::path::Path, only: &str) -> Vec<String> {
                 continue;
             }
             // (name, boxes, lines on the page, file)
-            let mut files = Vec::new();
+            let mut files: Vec<RealCopy> = Vec::new();
             for (i, name) in names.iter().enumerate().take(limit) {
                 let Ok(d) = std::fs::read(pg.path().join(format!("{i:02}.pdf"))) else { continue };
                 let (mut rects, lines) = real_boxes(&d, name);
@@ -653,31 +667,18 @@ fn real_bad(root: &std::path::Path, only: &str) -> Vec<String> {
                 let sig = rest_of_page(&d, &rects);
                 files.push((name.clone(), rects, lines, d, sig));
             }
-            let common = |f: &dyn Fn(&RealCopy) -> usize| {
-                let mut c: BTreeMap<usize, usize> = BTreeMap::new();
-                files.iter().for_each(|x| *c.entry(f(x)).or_default() += 1);
-                c.into_iter().max_by_key(|(_, n)| *n).map_or(0, |(k, _)| k)
-            };
-            let (nb, nl) = (common(&|x| x.1.len()), common(&|x| x.2));
-            // the rest of the page most of the names with these line breaks share
-            let ns = {
-                let mut c: BTreeMap<usize, usize> = BTreeMap::new();
-                files.iter().filter(|x| x.1.len() == nb && x.2 == nl).for_each(|x| *c.entry(x.4 as usize).or_default() += 1);
-                c.into_iter().max_by_key(|(_, n)| *n).map_or(0, |(k, _)| k)
-            };
-            let mut other_page = Vec::new();
-            let mut left_out = Vec::new();
-            let mut copies: BTreeMap<Vec<u8>, Vec<String>> = BTreeMap::new();
+            // the names that give the same page but for the name: the same line breaks and the same rest of the page (a table
+            // whose column fits the longest word, for one, is another page)
+            let mut same_page: BTreeMap<(usize, usize, u64), usize> = BTreeMap::new();
+            files.iter().for_each(|x| *same_page.entry((x.1.len(), x.2, x.4)).or_default() += 1);
+            let mut alone = Vec::new();
+            let mut copies: BTreeMap<(usize, usize, u64), SameCopy> = BTreeMap::new();
             let (mut text, mut used) = (0, 0);
             let mut why: BTreeMap<String, usize> = BTreeMap::new();
             for (name, rects, lines, d, sig) in &files {
-                if rects.len() != nb || *lines != nl || nb == 0 {
-                    left_out.push(name.clone());
-                    continue;
-                }
-                // the rest of the page (a table whose column fits the longest word, for one) is another page, not the same one
-                if *sig as usize != ns {
-                    other_page.push(name.clone());
+                let key = (rects.len(), *lines, *sig);
+                if same_page[&key] < 2 || rects.is_empty() {
+                    alone.push(name.clone());
                     continue;
                 }
                 used += 1;
@@ -694,10 +695,11 @@ fn real_bad(root: &std::path::Path, only: &str) -> Vec<String> {
                     let f = std::path::Path::new(&dir).join(format!("{}-{}", label.replace('/', "-"), files.iter().position(|x| &x.0 == name).unwrap()));
                     let _ = std::fs::write(f, &o.pdf);
                 }
-                copies.entry(o.pdf).or_default().push(name.clone());
+                copies.entry(key).or_default().entry(o.pdf).or_default().push(name.clone());
             }
-            let biggest = copies.values().map(Vec::len).max().unwrap_or(0);
-            eprintln!("REAL {label}: copies equal {biggest} of {used}, stayed text {text} of {used}, left out (lines break differently) {left_out:?}, left out (the rest of the page differs) {other_page:?}, pictures because {why:?}");
+            // of every page the copies that most of its names give
+            let biggest: usize = copies.values().map(|c| c.values().map(Vec::len).max().unwrap_or(0)).sum();
+            eprintln!("REAL {label}: copies equal {biggest} of {used} ({} pages that differ only in the name), stayed text {text} of {used}, left out (a page of its own) {alone:?}, pictures because {why:?}", copies.len());
             if biggest != used || text * 10 < used * 9 {
                 bad.push(format!("{label}: equal {biggest}/{used}, text {text}/{used}"));
             }
@@ -706,6 +708,8 @@ fn real_bad(root: &std::path::Path, only: &str) -> Vec<String> {
     bad
 }
 
+/// The names that give the same copy.
+type SameCopy = std::collections::BTreeMap<Vec<u8>, Vec<String>>;
 /// A name, its boxes, its line count, the original and the fingerprint of the rest of its page.
 type RealCopy = (String, Vec<[f64; 4]>, usize, Vec<u8>, u64);
 
@@ -916,4 +920,111 @@ fn word_variant(d: &[u8], name: &str, word: &str) -> Option<Vec<u8>> {
     let mut v = Vec::new();
     doc.save_to(&mut v).ok()?;
     Some(v)
+}
+
+/// The window lists where a covered word stands again: the same word in other letters, a name of two words over a line
+/// break, and nothing for the short common words that lie under the same box.
+#[test]
+fn covered_words_are_found_at_their_other_places() {
+    engine();
+    let text = "BT /F1 12 Tf 72 700 Td (the Alpha of Omega) Tj ET BT /F1 12 Tf 72 600 Td (and ALPHA again, the alphabet) Tj ET BT /F1 12 Tf 72 560 Td (of Alpha) Tj 0 -14 Td (the Alpha) Tj ET";
+    let d = build(&page(text));
+    let x = 72.0 + hw("the ", 12.0);
+    // "Alpha of" is covered
+    let b = frac(x, 696.0, x + hw("Alpha of", 12.0), 712.0);
+    let found = find::elsewhere(&d, &[crate::engines::CoverPage { page: 0, rects: vec![b] }]).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].rects.len(), 3, "{:?}", found[0].rects);
+    // the place is that of the word: it can be covered just as it is given back
+    let again = redact(&d, &[Request { page: 0, rects: [vec![b], found[0].rects.clone()].concat(), whole_lines: false }]).unwrap();
+    let left = pdfium_text(&again.pdf).to_lowercase();
+    assert_eq!(left.matches("alpha").count(), 1, "only the alphabet stays: {left}");
+    assert!(find::elsewhere(&d, &[]).unwrap().is_empty());
+}
+
+/// An instruction that PDF does not know is passed over by every reader: the copy has none, whatever it says.
+#[test]
+fn instructions_that_pdf_does_not_know_are_not_in_the_copy() {
+    let made = |words: &str| {
+        let o = run_one(&page(&format!("BX ({words}) zz EX {LINE} ({words}) zz")), vec![secret_box()]);
+        assert!(!kind_is_picture(&o, ""), "{:?}", o.pages);
+        o.pdf
+    };
+    assert_eq!(made("Alice Example"), made("Bo"));
+    FAULT.with(|f| f.set("unknown_instructions"));
+    let seen = made("Alice Example") != made("Bo");
+    FAULT.with(|f| f.set(""));
+    assert!(seen, "the planted fault must be seen");
+}
+
+/// A line that runs up the page is covered along its own direction, so the length of the word under the box shows
+/// neither in the copy with text (its lines are laid out along their own way) nor in the picture of the page.
+#[test]
+fn whole_lines_that_run_up_the_page_are_covered_along_their_own_way() {
+    // Helvetica: widths in thousandths of an em
+    let made = |word: &str, em: f64, text: bool| {
+        // the letters run up from y = 200 at x = 300; a level word stands beside them
+        let content = format!("BT /F1 10 Tf 0 1 -1 0 300 200 Tm (Paid to {word}) Tj ET BT /F1 10 Tf 400 600 Td (Level words) Tj ET");
+        let (from, to) = (200.0 + 33.9, 200.0 + 33.9 + em * 10.0);
+        let b = [291.5 / 612.0, 1.0 - to / 792.0, 11.0 / 612.0, (to - from) / 792.0];
+        let o = redact_as(&build(&page(&content)), &[Request { page: 0, rects: vec![b], whole_lines: true }], text).unwrap();
+        assert_eq!(matches!(o.pages[0].kind, Kind::Text { .. }), text, "{:?}", o.pages);
+        assert!(!text || pdfium_text(&o.pdf).contains("Level words"));
+        o.pdf
+    };
+    let same = |text: bool| made("Will", 0.944 + 0.222 + 0.222 + 0.222, text) == made("Margaret", 0.833 + 0.556 + 0.333 + 0.556 + 0.556 + 0.333 + 0.556 + 0.278, text);
+    assert!(same(true) && same(false));
+    FAULT.with(|f| f.set("level_bands"));
+    let seen = !same(false);
+    FAULT.with(|f| f.set(""));
+    assert!(seen, "the planted fault must be seen");
+}
+
+/// A font written directly into the list of a page is known by a number of its own like every other.
+#[test]
+fn a_font_without_an_object_of_its_own_is_cut_too() {
+    let mut doc = Document::load_mem(&build(&page(LINE))).unwrap();
+    let pid = *doc.get_pages().values().next().unwrap();
+    let mut res = doc.get_dictionary(pid).unwrap().get(b"Resources").and_then(|o| doc.dereference(o)).unwrap().1.as_dict().unwrap().clone();
+    let mut fonts = res.get(b"Font").and_then(|o| doc.dereference(o)).unwrap().1.as_dict().unwrap().clone();
+    for (_, v) in fonts.iter_mut() {
+        *v = doc.dereference(v).unwrap().1.clone();
+        assert!(v.as_dict().is_ok());
+    }
+    res.set("Font", fonts);
+    doc.get_object_mut(pid).unwrap().as_dict_mut().unwrap().set("Resources", res);
+    let mut pdf = Vec::new();
+    doc.save_to(&mut pdf).unwrap();
+    let go = || redact(&pdf, &req(vec![secret_box()])).unwrap();
+    assert_eq!(go().pdf, run_one(&page(LINE), vec![secret_box()]).pdf, "the same copy as with a font that is an object");
+    FAULT.with(|f| f.set("fonts_in_lists"));
+    let o = go();
+    FAULT.with(|f| f.set(""));
+    assert!(kind_is_picture(&o, "not an object of its own"), "the planted fault must be seen: {:?}", o.pages);
+}
+
+/// Without `text` every page is a picture, with a box or without one, and no letter is left in the file.
+#[test]
+fn a_copy_of_pictures_has_no_text_at_all() {
+    let o = redact_as(&build(&page(LINE)), &[Request { page: 0, rects: vec![secret_box()], whole_lines: true }], false).unwrap();
+    assert!(kind_is_picture(&o, "every page of this copy is a picture"), "{:?}", o.pages);
+    assert_eq!(pdfium_text(&o.pdf).trim(), "");
+    let g = render_grey(&o.pdf, 0).unwrap();
+    let (_, y0, _, y1) = crate::engines::image::pixel_box(&secret_box(), g.0 as f64, g.1 as f64);
+    let y = (y0 + y1) / 2;
+    assert!([0.2, 0.5, 0.8].iter().all(|f| g.2[(y * g.0 + (g.0 as f64 * f) as u32) as usize] < 40), "the whole line is black");
+}
+
+/// What the person is told after a copy: which pages stay text, which are pictures and why, and what else went.
+#[test]
+fn the_notes_after_a_copy_name_pages_reasons_and_what_went() {
+    let w = Written {
+        pages: vec![
+            PageOutcome { page: 1, kind: Kind::Text { letters: 3, hidden_letters: 0, lines_covered_whole: 0, why_whole: vec![], boxes_as_drawn: 0, pictures_cut: 0 } },
+            PageOutcome { page: 2, kind: Kind::Picture { reason: "a clip".into() } },
+            PageOutcome { page: 4, kind: Kind::Picture { reason: "a clip".into() } },
+        ],
+        removed: vec!["the links".into(), "attached files".into()],
+    };
+    assert_eq!(w.notes(), ["Covered; the rest is still text. Page(s): 1", "Now a picture (page(s) 2, 4): a clip", "Not in the copy: the links; attached files"]);
 }

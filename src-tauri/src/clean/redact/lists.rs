@@ -9,7 +9,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 /// The lists and the first letter of the new names in each.
-const LISTS: [(&[u8], &str); 7] = [(b"Font", "F"), (b"ExtGState", "G"), (b"XObject", "X"), (b"ColorSpace", "C"), (b"Pattern", "P"), (b"Shading", "S"), (b"Properties", "M")];
+pub const LISTS: [(&[u8], &str); 7] = [(b"Font", "F"), (b"ExtGState", "G"), (b"XObject", "X"), (b"ColorSpace", "C"), (b"Pattern", "P"), (b"Shading", "S"), (b"Properties", "M")];
 
 /// Something with instructions and lists of its own.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -32,7 +32,7 @@ fn empty() -> Dictionary {
 }
 
 /// The list, and the place of the name among the operands, that an instruction refers to.
-fn slot(op: &Operation) -> Option<(usize, usize)> {
+pub fn slot(op: &Operation) -> Option<(usize, usize)> {
     let (list, at) = match op.operator.as_str() {
         "Tf" => (0, 0),
         "gs" => (1, 0),
@@ -64,7 +64,7 @@ fn new_lists(doc: &mut Document, ops: &mut [Operation], res: &Dictionary) -> Dic
             let to = if super::planted("old_names") { n.clone() } else { format!("{}{}", LISTS[list].1, count + 1).into_bytes() };
             // a font written into the list itself becomes an object, so that it can be cut like the others
             let v = match v {
-                Object::Dictionary(_) if list == 0 => Object::Reference(doc.add_object(v.clone())),
+                Object::Dictionary(_) if list == 0 && !super::planted("fonts_in_lists") => Object::Reference(doc.add_object(v.clone())),
                 v => v.clone(),
             };
             new[list].set(to.clone(), v);
@@ -113,7 +113,7 @@ pub fn read(doc: &Document, h: Holder) -> Option<(Vec<Operation>, Dictionary)> {
             let Ok(Object::Stream(s)) = doc.get_object(id) else { return None };
             let bytes = s.decompressed_content_with_limit(64 << 20).ok()?;
             let res = s.dict.get(b"Resources").ok().and_then(|o| dict_of(doc, o)).cloned().unwrap_or_default();
-            Some((Content::decode(&bytes).ok()?.operations, res))
+            Some((super::content::known(Content::decode(&bytes).ok()?.operations), res))
         }
     }
 }
@@ -280,6 +280,13 @@ fn refs(o: &Object, skip: &[&[u8]], out: &mut Vec<ObjectId>) {
 }
 
 /// Every object that one object leads to, itself included, without the ways that lead to other pages.
+pub fn reach_of(doc: &Document, from: &Object) -> BTreeSet<ObjectId> {
+    let mut r = Vec::new();
+    refs(from, &[], &mut r);
+    r.into_iter().flat_map(|id| reach(doc, id)).collect()
+}
+
+/// Every object that an object leads to, itself included, apart from what belongs to other places.
 pub fn reach(doc: &Document, from: ObjectId) -> BTreeSet<ObjectId> {
     const ELSEWHERE: [&[u8]; 11] = [b"Parent", b"P", b"Popup", b"IRT", b"Dest", b"A", b"AA", b"B", b"StructParent", b"StructParents", b"Page"];
     let mut seen = BTreeSet::from([from]);

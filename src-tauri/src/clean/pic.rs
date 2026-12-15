@@ -269,7 +269,7 @@ fn read_jpeg(d: &[u8]) -> Result<Report> {
     Ok(Report { format: "JPEG".into(), findings: out, ..Default::default() })
 }
 
-fn clean_jpeg(d: &[u8], o: &Options) -> Result<Vec<u8>> {
+pub(super) fn clean_jpeg(d: &[u8], o: &Options) -> Result<Vec<u8>> {
     let (segs, _) = jpeg_segments(d)?;
     let mut orientation = 1;
     for s in &segs {

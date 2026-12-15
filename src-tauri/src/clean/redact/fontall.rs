@@ -2,10 +2,14 @@
 //! still visible, and which pages have to become pictures because a font cannot be cut.
 
 use super::content::num;
-use super::fontcut::{be16, cut, cut_sfnt, fixed_tag, parse_to_unicode, plain, put_stream, reference, set_box, sfnt_box, sfnt_table, utf16_hex, write_to_unicode};
+use super::fontcut::{cut, cut_sfnt, fixed_tag, parse_to_unicode, plain, put_stream, reference, set_box, sfnt_box, sfnt_table, utf16_hex, write_to_unicode};
 use super::lists::{self, dict_of, Holder};
 use lopdf::content::Operation;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
+use read_fonts::{
+    tables::cmap::{Cmap, CmapSubtable},
+    FontRead,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the document shows with each font.
@@ -132,7 +136,7 @@ fn codes_inside(fd: &Dictionary) -> bool {
 }
 
 /// The letter that each code of a simple font stands for, as the encoding of the font says.
-fn letters_by_encoding(doc: &Document, fd: &Dictionary) -> BTreeMap<u32, char> {
+pub(super) fn letters_by_encoding(doc: &Document, fd: &Dictionary) -> BTreeMap<u32, char> {
     let Ok(enc) = fd.get(b"Encoding") else { return BTreeMap::new() };
     let (inside, named) = (codes_inside(fd), named_codes(doc, fd));
     let all: Vec<u8> = (0..=255).collect();
@@ -161,17 +165,16 @@ fn letter_of_name(doc: &Document, name: &[u8]) -> Option<char> {
 /// The glyph of every shown code of a simple TrueType font, found as readers find it.
 fn glyphs_by_code(doc: &Document, data: &[u8], order: &[u32], letters: &BTreeMap<u32, char>) -> Result<Vec<u16>, String> {
     let cmap = sfnt_table(data, b"cmap").ok_or("a font program without its table of codes")?;
-    let n = be16(cmap, 2).unwrap_or(0);
-    let subs: Vec<(u16, u16, ttf_parser::cmap::Subtable)> = ttf_parser::cmap::Table::parse(cmap)
-        .map(|t| (0..n).filter_map(|i| Some((be16(cmap, 4 + i as usize * 8)?, be16(cmap, 6 + i as usize * 8)?, t.subtables.get(i)?))).collect())
-        .unwrap_or_default();
+    let data = read_fonts::FontData::new(cmap);
+    let subs: Vec<(u16, u16, CmapSubtable)> =
+        Cmap::read(data).map(|t| t.encoding_records().iter().filter_map(|r| Some((r.platform_id() as u16, r.encoding_id(), r.subtable(data).ok()?))).collect()).unwrap_or_default();
     let find = |p: u16, e: &[u16]| subs.iter().find(|s| s.0 == p && e.contains(&s.1)).map(|s| &s.2);
     let unicode = find(3, &[10]).or_else(|| find(3, &[1])).or_else(|| find(0, &[0, 1, 2, 3, 4, 6]));
     let (symbol, mac) = (find(3, &[0]), find(1, &[0]));
     let all: Vec<u8> = (0..=255).collect();
     let mac_codes: BTreeMap<char, u32> =
         decoded(doc, Object::Name(b"MacRomanEncoding".to_vec()), &all).into_iter().enumerate().filter_map(|(c, u)| u.map(|u| (u, c as u32))).collect();
-    let g = |t: Option<&ttf_parser::cmap::Subtable>, c: u32| t.and_then(|t| t.glyph_index(c)).map(|g| g.0).filter(|g| *g != 0);
+    let g = |t: Option<&CmapSubtable>, c: u32| t.and_then(|t| t.map_codepoint(c)).and_then(|g| u16::try_from(g.to_u32()).ok()).filter(|g| *g != 0);
     let by_symbol = |c: u32| [0xF000, 0, 0xF100, 0xF200].iter().find_map(|p| g(symbol, p + c));
     order
         .iter()
@@ -195,15 +198,25 @@ fn like(u: char) -> char {
     }
 }
 
-/// The glyph of every shown code of a simple font with CFF outlines, and the letters that the glyph names say.
-fn glyphs_by_name(doc: &Document, fd: &Dictionary, cff: &[u8], order: &[u32], letters: &mut BTreeMap<u32, char>) -> Result<Vec<u16>, String> {
-    let t = ttf_parser::cff::Table::parse(cff).ok_or("a font program that cannot be read")?;
+/// The names of the glyphs of a program, by number, and the glyphs of the codes that it has itself.
+struct Named {
+    names: Vec<String>,
+    codes: BTreeMap<u8, u16>,
+}
+
+fn named_of_cff(cff: &[u8]) -> Result<Named, String> {
+    let t = super::cff::Glyphs::new(cff).ok_or("a font program that cannot be read")?;
+    Ok(Named { names: (0..t.count()).map(|g| t.name(g).unwrap_or_default()).collect(), codes: (0..=255u8).filter_map(|c| t.code(c).map(|g| (c, g))).collect() })
+}
+
+/// The glyph of every shown code of a simple font whose glyphs have names, and the letters that the names say.
+fn glyphs_by_name(doc: &Document, fd: &Dictionary, t: &Named, order: &[u32], letters: &mut BTreeMap<u32, char>) -> Result<Vec<u16>, String> {
     let names = named_codes(doc, fd);
     let inside = codes_inside(fd);
-    let letter = |g: u16| t.glyph_name(ttf_parser::GlyphId(g)).and_then(|n| letter_of_name(doc, n.as_bytes()));
+    let letter = |g: u16| t.names.get(g as usize).filter(|n| !n.is_empty()).and_then(|n| letter_of_name(doc, n.as_bytes()));
     let mut by_letter: BTreeMap<char, u16> = BTreeMap::new();
     if !inside {
-        for g in 1..t.number_of_glyphs() {
+        for g in 1..t.names.len() as u16 {
             if let Some(l) = letter(g) {
                 by_letter.entry(l).or_insert(g);
             }
@@ -211,10 +224,12 @@ fn glyphs_by_name(doc: &Document, fd: &Dictionary, cff: &[u8], order: &[u32], le
     }
     let mut out = Vec::new();
     for c in order {
-        let named = names.get(c).and_then(|n| std::str::from_utf8(n).ok()).and_then(|n| t.glyph_index_by_name(n)).map(|g| g.0);
+        let named = names.get(c).and_then(|n| std::str::from_utf8(n).ok()).filter(|n| !n.is_empty()).and_then(|n| t.names.iter().position(|m| m == n)).map(|g| g as u16);
         let lettered = || letters.get(c).and_then(|l| by_letter.get(l).or_else(|| by_letter.get(&like(*l)))).copied();
-        let built_in = || if inside && !names.contains_key(c) { t.glyph_index(*c as u8).map(|g| g.0) } else { None };
-        let g = named.or_else(lettered).or_else(built_in).filter(|g| *g != 0).ok_or("a letter that the font program does not hold")?;
+        let built_in = || if inside && !names.contains_key(c) { t.codes.get(&(*c as u8)).copied() } else { None };
+        // makers leave the space out of the program: nothing is drawn for it
+        let space = || (letters.get(c).is_some_and(|l| like(*l) == ' ') || names.get(c).is_some_and(|n| n == b"space")).then_some(super::cff::EMPTY);
+        let g = named.or_else(lettered).or_else(built_in).filter(|g| *g != 0).or_else(space).ok_or("a letter that the font program does not hold")?;
         if !letters.contains_key(c) {
             if let Some(l) = letter(g) {
                 letters.insert(*c, l);
@@ -235,16 +250,19 @@ pub fn cut_simple(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) -
     let mut letters = letters_by_encoding(doc, fd);
     // the glyphs of the codes
     let (ff2, ff3) = (reference(&desc, b"FontFile2"), reference(&desc, b"FontFile3"));
+    let ff1 = reference(&desc, b"FontFile");
     let (program, gids) = if let Some(id) = ff2 {
         let data = plain(doc, id)?;
         let g = glyphs_by_code(doc, &data, &order, &letters)?;
         (data, g)
     } else if let Some(id) = ff3 {
         let cff = super::cff::program_of(&plain(doc, id)?)?;
-        let g = glyphs_by_name(doc, fd, &cff, &order, &mut letters)?;
+        let g = glyphs_by_name(doc, fd, &named_of_cff(&cff)?, &order, &mut letters)?;
         (cff, g)
     } else {
-        return Err("an embedded Type 1 font program".into());
+        let t = super::type1::read(&plain(doc, reference(&desc, b"FontFile").ok_or("a font without a program")?)?)?;
+        let g = glyphs_by_name(doc, fd, &Named { names: t.names, codes: t.codes }, &order, &mut letters)?;
+        (t.cff, g)
     };
     // what they mean
     let said: BTreeMap<u32, String> = match reference(fd, b"ToUnicode") {
@@ -278,9 +296,6 @@ pub fn cut_simple(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) -
         let at = match slots.iter().position(|s| *s == slot) {
             Some(i) => i,
             None => {
-                if ff2.is_none() && slots.iter().any(|s| s.0 == *g) {
-                    return Err("a font that shows one glyph with two codes".into());
-                }
                 slots.push(slot);
                 slots.len() - 1
             }
@@ -288,7 +303,7 @@ pub fn cut_simple(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) -
         map.insert(*c, at as u32 + 1);
     }
     let gids: Vec<u16> = slots.iter().map(|s| s.0).collect();
-    let (kind, bbox) = match (ff2, ff3) {
+    let (kind, bbox) = match (ff2, ff3.or(ff1)) {
         (Some(id), _) => {
             let cutd = cut_sfnt(&program, &gids.iter().copied().collect(), Some(&gids))?;
             let (b, n) = (sfnt_box(&cutd), cutd.len());
@@ -296,10 +311,24 @@ pub fn cut_simple(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) -
             ("CIDFontType2", b)
         }
         (None, Some(id)) => {
+            #[cfg(test)]
+            let gids = {
+                // planted fault: the letters that nothing shows any more stay in the program, behind the others
+                let all = super::cff::Glyphs::new(&program).map_or(0, |t| t.count());
+                let idle: Vec<u16> = (1..all).filter(|g| super::planted("whole_program") && !gids.contains(g)).collect();
+                [gids, idle].concat()
+            };
             let (cutd, b) = super::cff::cut(&program, &gids)?;
             put_stream(doc, id, cutd, None)?;
             if let Ok(Object::Stream(s)) = doc.get_object_mut(id) {
                 s.dict.set("Subtype", "CIDFontType0C");
+                for k in [b"Length1".as_slice(), b"Length2", b"Length3"] {
+                    s.dict.remove(k);
+                }
+            }
+            if let Ok(d) = doc.get_dictionary_mut(desc_id) {
+                d.remove(b"FontFile");
+                d.set("FontFile3", Object::Reference(id));
             }
             ("CIDFontType0", Some(b))
         }

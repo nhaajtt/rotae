@@ -50,6 +50,8 @@ struct Kind2 {
     again: bool,
     /// The program is of a kind that cannot be cut.
     type1: bool,
+    /// The program is a Type 1 program that holds the letters of the document and no other, as TeX embeds them.
+    tex: bool,
     /// The fonts are not in the file, and all letters are in the plain one.
     outside: bool,
     /// The font is chosen before the text object, without a `q` around it.
@@ -74,6 +76,7 @@ struct Maker {
     fonts: usize,
     marks: usize,
     used: std::collections::BTreeSet<u8>,
+    letters: Vec<u8>,
     kind: Kind2,
 }
 
@@ -82,7 +85,7 @@ impl Maker {
         let ff = match self.file {
             Some(f) => f,
             None => {
-                let p = program();
+                let p = if self.kind.tex { type1::tests::sample(&self.letters) } else { program() };
                 let mut s = Stream::new(Dictionary::new(), p.clone());
                 s.dict.set("Length1", p.len() as i64);
                 let f = self.doc.add_object(s);
@@ -93,7 +96,7 @@ impl Maker {
         if self.kind.outside {
             return self.doc.add_object(dictionary! {"Type" => "FontDescriptor", "FontName" => name, "Flags" => 32, "Ascent" => 800, "Descent" => -200});
         }
-        let key = if self.kind.type1 { "FontFile" } else { "FontFile2" };
+        let key = if self.kind.type1 || self.kind.tex { "FontFile" } else { "FontFile2" };
         self.doc.add_object(dictionary! {"Type" => "FontDescriptor", "FontName" => name, "Flags" => 32, "FontBBox" => vec![0.into(), 0.into(), 1000.into(), 1000.into()], "ItalicAngle" => 0, "Ascent" => 800, "Descent" => -200, "CapHeight" => 700, "AvgWidth" => 440, "StemV" => 80, key => ff})
     }
 
@@ -175,6 +178,11 @@ fn file(name: &str, kind: Kind2) -> (Vec<u8>, Vec<[f64; 4]>) {
         fonts: 0,
         marks: 0,
         used: Default::default(),
+        letters: format!("{name} thereportofthisyearisreadythetenantsignsitandsendsitherenotethatstandsbelowsecondsheethasnonameonitonly")
+            .bytes()
+            .collect::<std::collections::BTreeSet<u8>>()
+            .into_iter()
+            .collect(),
         kind,
     };
     let pages = m.doc.new_object_id();
@@ -186,7 +194,7 @@ fn file(name: &str, kind: Kind2) -> (Vec<u8>, Vec<[f64; 4]>) {
     let mut x = x0;
     for ch in name.chars() {
         let t = ch.to_string();
-        m.run(&mut p1, if ch.is_ascii_uppercase() && !kind.outside { 1 } else { 0 }, &t, x, 684.0);
+        m.run(&mut p1, if ch.is_ascii_uppercase() && !kind.outside && !kind.tex { 1 } else { 0 }, &t, x, 684.0);
         x += width(&t);
     }
     m.run(&mut p1, 0, " signs it and sends it here", x, 684.0);
@@ -252,6 +260,18 @@ fn a_font_that_only_the_covered_name_needed_leaves_no_trace() {
         FAULT.with(|f| f.set(""));
         assert!(!bad.is_empty(), "the planted fault {fault} is not seen");
     }
+}
+
+#[test]
+fn a_type_1_program_keeps_nothing_that_only_the_name_needed() {
+    let kind = Kind2 { tex: true, ..Default::default() };
+    let o = copy("Dana", kind);
+    assert!(matches!(&o.pages[..], [PageOutcome { page: 1, kind: super::Kind::Text { .. } }]), "{:?}", o.pages);
+    assert_eq!(equal(kind), Vec::<String>::new(), "copies that differ from the one of {}", NAMES[0]);
+    FAULT.with(|f| f.set("whole_program"));
+    let bad = equal(kind);
+    FAULT.with(|f| f.set(""));
+    assert!(!bad.is_empty(), "the planted fault is not seen");
 }
 
 /// Whether the outline of a letter stands in some font program of a file.

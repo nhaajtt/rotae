@@ -96,7 +96,6 @@ pub struct Walker<'a> {
     pub stats: Stats,
     /// The fonts (by object) that a covered or hidden letter used, and whether one of them is not a separate object.
     pub covered_fonts: std::collections::BTreeSet<lopdf::ObjectId>,
-    pub covered_inline: bool,
     /// Depth of `q` left open at the end of the instructions walked last.
     pub open_q: usize,
     fonts: HashMap<String, Option<Font>>,
@@ -117,6 +116,13 @@ pub struct Walker<'a> {
     path_no: usize,
     /// Things that make the page worth a picture of its new self, not a failure of the layout.
     pub soft: Vec<String>,
+    /// Pictures that hide what lies below them: at which instruction each is drawn, and where.
+    over: Vec<(usize, Rect)>,
+    /// The instruction at which the text object that is read now begins.
+    at: usize,
+    /// Pictures that show something under a box or beside a covered text, with the matrix they are drawn with. They
+    /// are named `RotaePic` and their place in this list, until their dots are looked at.
+    pub pics: Vec<(lopdf::ObjectId, Mat)>,
 }
 
 /// Lines and rectangles keep no end within this many points of a box that holds letters.
@@ -230,6 +236,20 @@ fn number(v: f64) -> Object {
 }
 
 /// Inside a text object only these may stand; anything else makes the page "not sure".
+/// Without the instructions that PDF does not know, and without the marks around them (`BX`, `EX`): a reader passes
+/// over them, so what stands there is seen by nobody, and it can be anything, the covered text too.
+pub fn known(mut ops: Vec<Operation>) -> Vec<Operation> {
+    const ALL: [&str; 71] = [
+        "b", "B", "b*", "B*", "BDC", "BI", "BMC", "BT", "c", "cm", "CS", "cs", "d", "d0", "d1", "Do", "DP", "EMC", "ET", "f", "F", "f*", "G", "g", "gs", "h", "i", "j", "J", "K",
+        "k", "l", "m", "M", "MP", "n", "q", "Q", "re", "RG", "rg", "ri", "s", "S", "SC", "sc", "SCN", "scn", "sh", "T*", "Tc", "Td", "TD", "Tf", "Tj", "TJ", "TL", "Tm", "Tr",
+        "Ts", "Tw", "Tz", "v", "w", "W", "W*", "y", "'", "\"", "ID", "EI",
+    ];
+    if !super::planted("unknown_instructions") {
+        ops.retain(|o| ALL.contains(&o.operator.as_str()));
+    }
+    ops
+}
+
 fn allowed_in_text(op: &str) -> bool {
     matches!(
         op,
@@ -312,7 +332,6 @@ impl<'a> Walker<'a> {
             hide_hidden,
             stats: Stats::default(),
             covered_fonts: Default::default(),
-            covered_inline: false,
             open_q: 0,
             fonts: HashMap::new(),
             collect: false,
@@ -327,7 +346,16 @@ impl<'a> Walker<'a> {
             paths: Vec::new(),
             path_no: 0,
             soft: Vec::new(),
+            over: Vec::new(),
+            at: 0,
+            pics: Vec::new(),
         }
+    }
+
+    /// Where a picture must not show anything: under the boxes that held no letter, and under the changed lines.
+    pub fn spots(&self) -> Vec<super::pixels::Spot> {
+        let empty = self.boxes.iter().zip(&self.plan.box_letters).filter(|(_, l)| !**l).map(|(b, _)| super::pixels::Spot { rect: *b, over_text: false, covered: Vec::new() });
+        empty.chain(self.plan.lines.iter().map(|l| super::pixels::Spot { rect: l.place(), over_text: true, covered: l.covered() })).collect()
     }
 
     fn dict_in<'b>(&'b self, res: &'b Dictionary, k: &[u8]) -> Option<&'b Dictionary> {
@@ -372,6 +400,7 @@ impl<'a> Walker<'a> {
         self.collect = true;
         self.clip_no = 0;
         self.path_no = 0;
+        self.over = if super::planted("keep_below") { Vec::new() } else { super::flat::opaque_pictures(self.doc, &ops, res) };
         self.walk(ops.clone(), res, ctm)?;
         self.plan = plan_page(&mut self.objs, self.boxes, self.page, self.whole_mode)?;
         self.decide_clips();
@@ -418,6 +447,7 @@ impl<'a> Walker<'a> {
                 }
                 "BT" => {
                     let Some(len) = ops[i + 1..].iter().position(|o| o.operator == "ET") else { return unsure("a text object that is never closed") };
+                    self.at = i;
                     self.text_object(&ops[i + 1..i + 1 + len], res, &mut gs, &mut out)?;
                     i += len + 2;
                     continue;
@@ -426,15 +456,46 @@ impl<'a> Walker<'a> {
                 "Do" => {
                     let name = a.first().and_then(|o| o.as_name().ok()).unwrap_or(b"");
                     let x = self.dict_in(res, b"XObject").and_then(|d| d.get(name).ok()).and_then(|o| self.doc.dereference(o).ok()).and_then(|(_, o)| o.as_stream().ok());
-                    if self.hook_do(&gs.ctm, x, 0)? {
+                    let image = x.is_some_and(|s| s.dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) == Some(b"Image"));
+                    if self.hook_do(&gs.ctm, x, 0)? && !image {
                         return unsure("a picture or a form under a box");
                     }
+                    let b = self.do_bounds(&gs.ctm, x);
                     if self.collect {
-                        let b = self.do_bounds(&gs.ctm, x);
                         self.seen(&gs.clips, &b);
+                    } else {
+                        let d = if super::planted("keep_place") { Some((0.0, 0.0)) } else { self.moves(&b)? };
+                        let Some(d) = d.filter(|d| self.unclipped(&gs.clips, &b, d)) else {
+                            return unsure("a small picture beside a covered text");
+                        };
+                        if d != (0.0, 0.0) && !shift_last(&mut out, &gs.ctm, d) {
+                            return unsure("a small picture beside a covered text");
+                        }
+                        let id = self.dict_in(res, b"XObject").and_then(|l| l.get(name).ok()).and_then(|o| o.as_reference().ok());
+                        let spots: Vec<Rect> = self.spots().iter().map(|s| s.rect).collect();
+                        if image && meets(&b, &spots) {
+                            let Some(id) = id else { return unsure("a picture that cannot be read") };
+                            out.push(Operation::new("Do", vec![Object::Name(format!("RotaePic{}", self.pics.len()).into_bytes())]));
+                            // where it stood: what it must not show lies under the place before the line was laid out anew
+                            self.pics.push((id, gs.ctm));
+                            i += 1;
+                            continue;
+                        }
                     }
                 }
-                "sh" => return unsure("a gradient that may lie under a box"),
+                "sh" => {
+                    // a gradient fills what the clips leave open: one that reaches past a covered text on every side is the ground below it
+                    let open = gs
+                        .clips
+                        .iter()
+                        .filter_map(|c| self.clip_rects.get(*c).copied().flatten())
+                        .fold(self.page, |a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]);
+                    if self.collect {
+                        self.seen(&gs.clips, &open);
+                    } else if self.spots().iter().any(|s| meets(&open, std::slice::from_ref(&s.rect)) && !holds(&open, &s.rect, -EDGE)) {
+                        return unsure("a gradient that may lie under a box");
+                    }
+                }
                 "BI" => {
                     if meets(&bounds_of(&gs.ctm, 0.0, 0.0, 1.0, 1.0), self.boxes) {
                         return unsure("a picture inside the instructions");
@@ -488,7 +549,7 @@ impl<'a> Walker<'a> {
                         clip = false;
                     }
                     let is_clip_only = clip_id.is_some() && !paints;
-                    let cut = if is_clip_only { p } else { self.cut_path(p, false, &gs.ctm)? };
+                    let cut = if is_clip_only { p } else { self.cut_path(p, false, &gs.ctm, &gs.clips)? };
                     out.extend(cut);
                     if let Some(id) = clip_id {
                         gs.clips.push(id);
@@ -593,9 +654,9 @@ impl<'a> Walker<'a> {
     /// A path that is about to be painted. Straight lines and rectangles that run parallel to the page edges stay, but
     /// none keeps an end inside a box or within a step of its edge: one wholly inside goes, one with an end inside is
     /// cut back to the edge, one that reaches through on both sides stays with its ends on a grid (an underline or
-    /// a frame has the width of the word it belongs to). Curves, many points and slanted lines under a box make the
-    /// page "not sure".
-    fn cut_path(&mut self, ops: Vec<Operation>, clip: bool, ctm: &Mat) -> Result<Vec<Operation>, Unsure> {
+    /// a frame has the width of the word it belongs to). Curves, many points and slanted lines go when they lie wholly
+    /// under a box; one that crosses its edge makes the page "not sure".
+    fn cut_path(&mut self, ops: Vec<Operation>, clip: bool, ctm: &Mat, clips: &[usize]) -> Result<Vec<Operation>, Unsure> {
         if ops.is_empty() || self.boxes.is_empty() || super::planted("no_cut_paths") {
             return Ok(ops);
         }
@@ -630,6 +691,7 @@ impl<'a> Walker<'a> {
         }
         let near: Vec<Rect> = self.boxes.iter().map(|x| [x[0] - EDGE, x[1] - EDGE, x[2] + EDGE, x[3] + EDGE]).collect();
         let mut out = Vec::new();
+        let single = subs.len() == 1;
         for (sub, kind) in subs {
             let mut pts: Vec<(f64, f64)> = Vec::new();
             for o in sub.iter() {
@@ -679,28 +741,35 @@ impl<'a> Walker<'a> {
                 out.extend(sub);
                 continue;
             }
-            if kind == 2 {
-                if under {
-                    return unsure("a drawing with curves or many points under a box");
-                }
-                out.extend(sub);
-                continue;
+            // four straight sides along the axes are a rectangle, whatever way they are written
+            let (mut sub, mut kind) = (sub, kind);
+            if let Some((r, rest)) = (kind == 2 && single).then(|| as_rectangle(&sub)).flatten() {
+                pts = vec![(r[0], r[1]), (r[2], r[3])];
+                sub = vec![Operation::new("re", vec![r4(r[0]), r4(r[1]), r4(r[2] - r[0]), r4(r[3] - r[1])])];
+                sub.extend(rest);
+                kind = 0;
             }
-            if !axis || det.abs() < 1e-12 {
-                if under {
-                    return unsure("a slanted or squeezed drawing under a box");
-                }
-                out.extend(sub);
-                continue;
-            }
-            if kind == 1 {
-                if sub.iter().filter(|o| o.operator == "l").count() != 1 {
-                    return unsure("a drawing that cannot be read");
-                }
+            let slanted = kind == 1 && pts.len() == 2 && {
                 let (p, q) = (bounds_of(ctm, pts[0].0, pts[0].1, pts[0].0, pts[0].1), bounds_of(ctm, pts[1].0, pts[1].1, pts[1].0, pts[1].1));
-                if (p[0] - q[0]).abs() > 1e-6 && (p[1] - q[1]).abs() > 1e-6 {
-                    return unsure("a slanted line under a box");
+                (p[0] - q[0]).abs() > 1e-6 && (p[1] - q[1]).abs() > 1e-6
+            };
+            if kind == 2 || slanted || !axis || det.abs() < 1e-12 {
+                // what lies wholly under a box goes; anything else beside a changed line moves with the letters it stands by
+                if near.iter().any(|e| b[0] >= e[0] && b[2] <= e[2] && b[1] >= e[1] && b[3] <= e[3]) && !super::planted("keep_drawing") {
+                    continue;
                 }
+                if under {
+                    return unsure("a drawing with curves, many points or slanted lines that reaches under a box");
+                }
+                let d = if super::planted("keep_place") { Some((0.0, 0.0)) } else { self.moves(&b)? };
+                let Some(d) = d.filter(|d| self.unclipped(clips, &b, d)).and_then(|d| turn_back(ctm, d)) else {
+                    return unsure("a drawing with curves or many points beside a covered text");
+                };
+                out.extend(sub.into_iter().map(|o| shifted(o, d)));
+                continue;
+            }
+            if kind == 1 && sub.iter().filter(|o| o.operator == "l").count() != 1 {
+                return unsure("a drawing that cannot be read");
             }
             let (mut dropped, mut changed) = (false, false);
             for (ei, e) in near.iter().enumerate() {
@@ -821,6 +890,7 @@ impl<'a> Walker<'a> {
             let reach = if hi - lo < 0.15 * l.em && across > 0.6 * l.em { 0.35 * l.em } else { l.em };
             let fixed = |e: f64| -> bool {
                 !super::planted("no_fixed_ends")
+                    && !self.among(i, e)
                     && self.paths.iter().enumerate().any(|(j, q)| {
                         let (q0, q1) = super::layout::along_range(q, l.dx, l.dy);
                         let (p0, p1) = super::layout::along_range(q, -l.dy, l.dx);
@@ -836,16 +906,10 @@ impl<'a> Walker<'a> {
                 if fixed(e) {
                     return e;
                 }
-                let cand = l.bounds.iter().cloned().chain(l.runs.iter().flat_map(|r| [(r.0, r.2), (r.1, r.3)]));
-                let mut best: Option<(f64, f64)> = None;
-                for (old, new) in cand {
-                    let d = (e - old).abs();
-                    if d <= reach && best.is_none_or(|x| d < x.0) {
-                        let off = e - old;
-                        best = Some((d, new + if off.abs() < ROUNDING * l.em { 0.0 } else { off }));
-                    }
-                }
-                best.map(|x| x.1).unwrap_or(e)
+                self.anchor(i, e, reach).map_or(e, |(old, new)| {
+                    let off = e - old;
+                    new + if off.abs() < ROUNDING * l.em { 0.0 } else { off }
+                })
             };
             let (nlo, nhi) = (f(lo, hi), f(hi, lo));
             if hi - lo > 1e-6 && nhi < nlo + 1e-6 {
@@ -857,6 +921,66 @@ impl<'a> Walker<'a> {
             }
         }
         Some(changed)
+    }
+
+    /// Whether a place along a line lies among the letters of one of its groups.
+    fn among(&self, line: usize, e: f64) -> bool {
+        !super::planted("group_ends_only") && self.plan.lines[line].bounds.chunks(2).any(|c| c.len() == 2 && e > c[0].0 + 1e-6 && e < c[1].0 - 1e-6)
+    }
+
+    /// The end of a word, of a group or of a covered run that a place along a line belongs to, before and after the
+    /// layout: the nearest one within `reach`, or the nearest one at all among the letters of a group.
+    fn anchor(&self, line: usize, e: f64, reach: f64) -> Option<(f64, f64)> {
+        let l = &self.plan.lines[line];
+        let reach = if self.among(line, e) { f64::MAX } else { reach };
+        let words = l.words.iter().copied().filter(|_| !super::planted("group_ends_only"));
+        let mut best: Option<(f64, f64)> = None;
+        for c in l.bounds.iter().copied().chain(l.runs.iter().flat_map(|r| [(r.0, r.2), (r.1, r.3)])).chain(words) {
+            if (e - c.0).abs() <= reach && best.is_none_or(|b| (e - c.0).abs() < (e - b.0).abs()) {
+                best = Some(c);
+            }
+        }
+        best
+    }
+
+    /// How far a picture or a shape with these bounds moves with the letters it stands by: not at all when it stands
+    /// by none. None when its two ends belong to letters that moved differently, or when one lies in a covered run.
+    fn moves(&self, b: &Rect) -> Result<Option<(f64, f64)>, Unsure> {
+        let mut d = (0.0, 0.0);
+        for i in self.touching(b)? {
+            let l = &self.plan.lines[i];
+            let (p0, p1) = super::layout::along_range(b, -l.dy, l.dx);
+            if p1 < l.plo + 0.25 * l.em || p0 > l.phi - 0.4 * l.em {
+                continue;
+            }
+            let (lo, hi) = super::layout::along_range(b, l.dx, l.dy);
+            if l.runs.iter().any(|r| [lo, hi].iter().any(|e| *e > r.0 + 1e-6 && *e < r.1 - 1e-6)) {
+                return Ok(None);
+            }
+            let by = |e: f64| self.anchor(i, e, l.em).map_or(0.0, |(old, new)| new - old);
+            let (a, z) = (by(lo), by(hi));
+            if (a - z).abs() > 0.1 * l.em {
+                return Ok(None);
+            }
+            if a.abs() < 1e-6 {
+                continue;
+            }
+            if d != (0.0, 0.0) {
+                return Ok(None);
+            }
+            d = (a * l.dx, a * l.dy);
+        }
+        Ok(Some(d))
+    }
+
+    /// Whether no clip that stays has anything to do with a thing that moves.
+    fn unclipped(&self, clips: &[usize], b: &Rect, d: &(f64, f64)) -> bool {
+        let to = [b[0] + d.0, b[1] + d.1, b[2] + d.0, b[3] + d.1];
+        *d == (0.0, 0.0)
+            || clips
+                .iter()
+                .filter(|c| !self.clip_drop.get(**c).copied().unwrap_or(false))
+                .all(|c| self.clip_rects.get(*c).copied().flatten().is_some_and(|r| holds(&r, b, 0.0) && holds(&r, &to, 0.0)))
     }
 
     /// An instruction outside the text goes through as it is (marked content loses its text entries).
@@ -911,9 +1035,9 @@ impl<'a> Walker<'a> {
             return unsure("forms nested too deeply");
         }
         let Ok(bytes) = s.decompressed_content_with_limit(64 << 20) else { return unsure("a form that cannot be unpacked") };
-        let Ok(c) = Content::decode(&bytes) else { return unsure("a form that cannot be read") };
+        let Ok(c) = Content::decode(&bytes).map(|c| known(c.operations)) else { return unsure("a form that cannot be read") };
         let res = s.dict.get(b"Resources").ok().and_then(|o| self.doc.dereference(o).ok()).and_then(|(_, o)| o.as_dict().ok());
-        for op in &c.operations {
+        for op in &c {
             match op.operator.as_str() {
                 "Tr" => {
                     if op.operands.first().and_then(num).is_none_or(|v| !(0.0..3.0).contains(&v)) {
@@ -1221,7 +1345,6 @@ impl<'a> Walker<'a> {
                         Some(f) => (f.ascent, f.descent, f.two_byte, f.space_width()),
                         None => return unsure("a font whose letter widths cannot be read"),
                     };
-                    let hidden = gs.tr == 3 && self.hide_hidden && !super::planted("keep_hidden");
                     for o in list {
                         match o {
                             Object::String(s, _) => {
@@ -1244,15 +1367,21 @@ impl<'a> Walker<'a> {
                                     let wx = w / 1000.0 * gs.fs * gs.th;
                                     let (y0, y1) = (desc / 1000.0 * gs.fs + gs.rise, asc / 1000.0 * gs.fs + gs.rise);
                                     let ab = bounds_of(&m, 0.0, y0.min(y1), wx, y0.max(y1));
-                                    let boxes: Vec<usize> =
-                                        if super::planted("no_cut") { Vec::new() } else { (0..self.boxes.len()).filter(|&i| covers_enough(&ab, &self.boxes[i])).collect() };
+                                    // drawn invisible, or under a picture that is drawn later: the text layer of a scan
+                                    let below = self.over.iter().any(|(k, r)| *k > self.at && holds(r, &ab, 0.0));
+                                    let hidden = (gs.tr == 3 && !super::planted("keep_hidden") || below) && self.hide_hidden;
+                                    let boxes: Vec<usize> = if super::planted("no_cut") || hidden {
+                                        Vec::new()
+                                    } else {
+                                        (0..self.boxes.len()).filter(|&i| covers_enough(&ab, &self.boxes[i])).collect()
+                                    };
                                     let hit = !boxes.is_empty();
                                     if hit || hidden {
                                         match self.dict_in(res, b"Font").and_then(|fd| fd.get(&name).ok()) {
                                             Some(Object::Reference(r)) => {
                                                 self.covered_fonts.insert(*r);
                                             }
-                                            _ => self.covered_inline = true,
+                                            _ => return unsure("a font that is not an object of its own"),
                                         }
                                     }
                                     if hit {
@@ -1337,7 +1466,7 @@ pub fn decode(doc: &Document, page: lopdf::ObjectId) -> Result<Vec<Operation>, U
         }
     }
     match Content::decode(&all) {
-        Ok(c) => Ok(c.operations),
+        Ok(c) => Ok(known(c.operations)),
         Err(_) => unsure("page instructions that cannot be read"),
     }
 }
@@ -1353,7 +1482,74 @@ pub(super) fn covers_enough(a: &Rect, b: &Rect) -> bool {
 }
 
 /// `inner` lies wholly inside `outer`, within `tol` points.
-fn holds(outer: &Rect, inner: &Rect, tol: f64) -> bool {
+/// The other way round of a matrix.
+pub fn inverse(m: &Mat) -> Option<Mat> {
+    let det = m[0] * m[3] - m[1] * m[2];
+    if !det.is_finite() || det.abs() < 1e-12 {
+        return None;
+    }
+    let (a, b, c, d) = (m[3] / det, -m[1] / det, -m[2] / det, m[0] / det);
+    Some([a, b, c, d, -(m[4] * a + m[5] * c), -(m[4] * b + m[5] * d)])
+}
+
+/// A way on the page as a way in the numbers that are drawn under `ctm`.
+fn turn_back(ctm: &Mat, d: (f64, f64)) -> Option<(f64, f64)> {
+    let i = inverse(ctm)?;
+    Some((d.0 * i[0] + d.1 * i[2], d.0 * i[1] + d.1 * i[3]))
+}
+
+/// Moves what is drawn next by a way on the page. The last instruction must be the `cm` that places it.
+fn shift_last(out: &mut [Operation], ctm: &Mat, d: (f64, f64)) -> bool {
+    let Some(last) = out.last_mut().filter(|o| o.operator == "cm") else { return false };
+    let Ok(v) = nums(last, 6) else { return false };
+    let Some(outer) = Mat::try_from(v.clone()).ok().and_then(|m| inverse(&m)).map(|i| mul(&i, ctm)) else { return false };
+    let Some((x, y)) = turn_back(&outer, d) else { return false };
+    last.operands[4] = r4(v[4] + x);
+    last.operands[5] = r4(v[5] + y);
+    true
+}
+
+/// A piece of a path moved by a way in its own numbers.
+fn shifted(mut op: Operation, d: (f64, f64)) -> Operation {
+    let n = match op.operator.as_str() {
+        "re" => 2,
+        "m" | "l" | "c" | "v" | "y" => op.operands.len(),
+        _ => 0,
+    };
+    if d != (0.0, 0.0) {
+        for (k, o) in op.operands.iter_mut().take(n).enumerate() {
+            if let Some(v) = num(o) {
+                *o = r4(v + if k % 2 == 0 { d.0 } else { d.1 });
+            }
+        }
+    }
+    op
+}
+
+/// A closed path of four sides along the axes as a rectangle (two opposite corners), and what else stood in it.
+fn as_rectangle(sub: &[Operation]) -> Option<(Rect, Vec<Operation>)> {
+    let closed = sub.iter().any(|o| o.operator == "h");
+    let mut p: Vec<(f64, f64)> = Vec::new();
+    for o in sub.iter().filter(|o| matches!(o.operator.as_str(), "m" | "l")) {
+        let v = nums(o, 2).ok()?;
+        p.push((v[0], v[1]));
+    }
+    if sub.iter().any(|o| !matches!(o.operator.as_str(), "m" | "l" | "h" | "W" | "W*")) {
+        return None;
+    }
+    let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    if p.len() == 5 && same(p[0].0, p[4].0) && same(p[0].1, p[4].1) {
+        p.pop();
+    } else if !closed {
+        return None;
+    }
+    let [a, b, c, d] = <[(f64, f64); 4]>::try_from(p).ok()?;
+    let across = same(a.1, b.1) && same(b.0, c.0) && same(c.1, d.1) && same(d.0, a.0);
+    let along = same(a.0, b.0) && same(b.1, c.1) && same(c.0, d.0) && same(d.1, a.1);
+    (across || along).then(|| ([a.0.min(c.0), a.1.min(c.1), a.0.max(c.0), a.1.max(c.1)], sub.iter().filter(|o| o.operator.starts_with('W')).cloned().collect()))
+}
+
+pub(super) fn holds(outer: &Rect, inner: &Rect, tol: f64) -> bool {
     inner[0] >= outer[0] - tol && inner[1] >= outer[1] - tol && inner[2] <= outer[2] + tol && inner[3] <= outer[3] + tol
 }
 
@@ -1482,5 +1678,6 @@ fn path_bounds(ops: &[Operation], ctm: &Mat, lw: f64) -> Option<Rect> {
 fn clip_rect(ops: &[Operation], ctm: &Mat) -> Option<Rect> {
     let axis = (ctm[1].abs() < 1e-9 && ctm[2].abs() < 1e-9) || (ctm[0].abs() < 1e-9 && ctm[3].abs() < 1e-9);
     let paths: Vec<&Operation> = ops.iter().filter(|o| !o.operator.starts_with('W')).collect();
-    (axis && paths.len() == 1 && paths[0].operator == "re").then(|| path_bounds(ops, ctm, 0.0)).flatten()
+    let plain = paths.first().is_some_and(|o| o.operator == "re") && paths[1..].iter().all(|o| o.operator == "h");
+    (axis && (plain || as_rectangle(ops).is_some())).then(|| path_bounds(ops, ctm, 0.0)).flatten()
 }

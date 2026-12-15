@@ -50,7 +50,7 @@ pub struct Report {
     pub not_looked: Vec<String>,
 }
 
-pub use crate::engines::CoverBox;
+pub use crate::engines::{CoverBox, CoverPage};
 
 /// Whether this build can make clean copies (the engine of Rotae for Mac has a module of this name that cannot).
 #[cfg(test)]
@@ -70,7 +70,16 @@ pub struct Options {
     /// Office: also remove cell notes (Excel) and speaker notes (PowerPoint); they stay unless asked.
     #[serde(default)]
     pub remove_notes: bool,
+    /// PDF: the areas to cover, by page.
+    #[serde(default)]
+    pub pages: Vec<CoverPage>,
+    /// PDF: cover the whole line of every area.
+    #[serde(default)]
+    pub whole_lines: bool,
 }
+
+/// Whether covered pages of a PDF stay text. While this is false every page of a covered copy is a picture.
+const COVERED_PAGES_STAY_TEXT: bool = false;
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Done {
@@ -85,6 +94,8 @@ pub struct Done {
     pub faces_left: Option<usize>,
     /// QR codes with private data the rules still find in the copy (None: no picture was changed).
     pub private_left: Option<usize>,
+    /// What became of the covered pages of a PDF, and what else is not in that copy.
+    pub covered: Option<redact::Written>,
 }
 
 /// What the review window shows before anything is written.
@@ -304,7 +315,15 @@ pub fn clean(p: &Path, o: &Options) -> Result<Done> {
         o.remove_credentials = true;
     }
     let o = &o;
+    // areas of a PDF: the copy is written and checked over there, and it is never written over a file that exists
+    let on_pages = ext(p) == "pdf" && o.pages.iter().any(|g| !g.rects.is_empty());
+    let req: Vec<redact::Request> =
+        o.pages.iter().filter(|g| on_pages && !g.rects.is_empty()).map(|g| redact::Request { page: g.page, rects: g.rects.clone(), whole_lines: o.whole_lines }).collect();
+    let pages_covered = if on_pages { Some(redact::redact_to_file(p, &out, &req, COVERED_PAGES_STAY_TEXT)?) } else { None };
     let result = (|| -> Result<()> {
+        if on_pages {
+            return Ok(());
+        }
         match ext(p).as_str() {
             "jpg" | "jpeg" | "png" | "webp" if covered => {
                 let tmp = crate::naming::temp_file(&ext(p));
@@ -355,7 +374,7 @@ pub fn clean(p: &Path, o: &Options) -> Result<Done> {
     } else {
         None
     };
-    Ok(Done { output: out, before, after, removed, faces_left, private_left })
+    Ok(Done { output: out, before, after, removed, faces_left, private_left, covered: pages_covered })
 }
 
 /// What the review window shows: what the file gives away, and the faces found. Reads only the one file.
@@ -370,19 +389,26 @@ pub async fn clean_scan(window: tauri::WebviewWindow, path: String) -> Result<Sc
     tauri::async_runtime::spawn_blocking(move || scan(&p).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
 }
 
+/// Where the words under the areas of a PDF stand besides, so that the window can offer to cover them too. What the
+/// words are is not sent anywhere, not even to the window.
+#[tauri::command]
+pub async fn clean_elsewhere(window: tauri::WebviewWindow, path: String, pages: Vec<CoverPage>) -> Result<Vec<CoverPage>, String> {
+    let own = window.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "path").map(|(_, v)| v.into_owned()));
+    if own.as_deref() != Some(path.as_str()) {
+        return Err("this window can only look at its own file".into());
+    }
+    let p = std::path::PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || load(&p).and_then(|d| redact::elsewhere(&d, &pages)).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests;
 
 /// The Clean action of the wheel on one file: a copy that was read again and gives away none of what it was asked to
 /// remove, and a note of what went and what stays.
-pub fn run_action(
-    paths: &[PathBuf],
-    remove_credentials: bool,
-    boxes: &[CoverBox],
-    keep_markup: bool,
-    remove_notes: bool,
-    progress: crate::engines::Progress,
-) -> Result<Vec<PathBuf>> {
+pub fn run_action(paths: &[PathBuf], action: &crate::engines::Action, progress: crate::engines::Progress) -> Result<Vec<PathBuf>> {
+    let crate::engines::Action::Clean { remove_credentials, boxes, keep_markup, remove_notes, pages, whole_lines } = action else { bail!("not a Clean action") };
+    let (remove_credentials, keep_markup, remove_notes) = (*remove_credentials, *keep_markup, *remove_notes);
     let [src] = paths else { bail!("expected one file") };
     if !supported(src) {
         // other picture formats: the picture is written again without its details
@@ -391,13 +417,16 @@ pub fn run_action(
         }
         bail!("Clean does not know this kind of file yet");
     }
-    let done = clean(src, &Options { remove_credentials, boxes: boxes.to_vec(), keep_markup, remove_notes })?;
+    let done = clean(src, &Options { remove_credentials, boxes: boxes.to_vec(), keep_markup, remove_notes, pages: pages.clone(), whole_lines: *whole_lines })?;
     let n = done.removed.len();
     if n == 0 {
         crate::engines::note("Nothing to remove: the file gave nothing away that Clean can find");
     } else {
         let names: Vec<_> = done.removed.iter().take(3).map(|x| x.label.split(" (").next().unwrap_or("").to_string()).collect();
         crate::engines::note(&format!("Removed {n}: {}{}", names.join(", "), if n > 3 { ", ..." } else { "" }));
+    }
+    for line in done.covered.iter().flat_map(redact::Written::notes) {
+        crate::engines::note(&line);
     }
     if let Some(n) = done.faces_left.filter(|n| *n > 0) {
         crate::engines::note(&format!("{n} face(s) can still be seen in the copy: look at it before sharing"));

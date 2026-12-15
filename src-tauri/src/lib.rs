@@ -204,6 +204,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ui_log,
             clean::clean_scan,
+            clean::clean_elsewhere,
             open_logs,
             report_bug,
             apps::get_apps,

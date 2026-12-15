@@ -20,6 +20,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 anyhow = "1"
 unicode-normalization = "0.1" # tone marks off words, so a label without marks still matches
 image = "0.25"
+zune-jpeg = "0.5"
 moxcms = "0.8"
 webp = "0.3"
 base64 = "0.22"
@@ -40,6 +41,8 @@ qrcode = { version = "0.14", default-features = false, features = ["image", "svg
 rqrr = "0.11"
 vtracer = "1"
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "std"] }
+# the model library is opened with this first: ort itself stops the program when it cannot be loaded
+libloading = "0.8"
 tauri-plugin-drag = "2.1.1"
 getrandom = "0.4"
 tauri-plugin-updater = "2.14.1"
@@ -49,7 +52,7 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2
 lopdf = { version = "0.48.0", default-features = false }
 # CFF font programs (Typst, TeX, InDesign) cut down to the letters a redacted copy still shows; reading CFF programs
 subsetter = { version = "=0.2.6", default-features = false }
-ttf-parser = { version = "0.25", default-features = false, features = ["std", "glyph-names"] }
+read-fonts = { version = "0.47", default-features = false, features = ["std"] }
 
 # Linux: the pointer and modifier state for Shift-drag on X11 (GTK comes with Tauri)
 [target.'cfg(target_os = "linux")'.dependencies]

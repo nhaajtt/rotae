@@ -14,6 +14,8 @@ pub struct Font {
     courier: bool,
     /// Only codes 32..=126 are known for a standard font without a width list.
     std_only: bool,
+    /// A standard font with an encoding: the widths of all letters that the encoding names are in `widths`.
+    named: bool,
     /// Per 1000 units of the font size.
     pub ascent: f64,
     pub descent: f64,
@@ -119,6 +121,7 @@ impl Font {
             std: None,
             courier: false,
             std_only: false,
+            named: false,
             ascent: 800.0,
             descent: -250.0,
             scale: 1.0,
@@ -206,6 +209,23 @@ impl Font {
                 font.std = t;
                 font.courier = courier;
                 font.std_only = true;
+                if get(doc, f, b"Encoding").is_some() {
+                    // the encoding says which letter each code is; a code that it does not name has no known width
+                    font.named = true;
+                    let column = [&std14::HELVETICA, &std14::HELVETICA_BOLD, &std14::TIMES_ROMAN, &std14::TIMES_BOLD, &std14::TIMES_ITALIC, &std14::TIMES_BOLDITALIC];
+                    let column = t.and_then(|t| column.iter().position(|c| std::ptr::eq(*c, t)));
+                    for (code, c) in super::fontall::letters_by_encoding(doc, f) {
+                        let wide = || std14::WIDE.binary_search_by_key(&c, |w| w.0).ok().map(|k| std14::WIDE[k].1);
+                        let w = match (t, c) {
+                            (None, _) if courier => Some(600),
+                            (Some(t), ' '..='~') => Some(t[c as usize - 32]),
+                            _ => column.and_then(|k| wide().map(|w| w[k])),
+                        };
+                        if let Some(w) = w {
+                            font.widths.insert(code, w as f64);
+                        }
+                    }
+                }
                 Some(font)
             }
             _ => None,
@@ -229,6 +249,9 @@ impl Font {
     pub fn width(&self, code: u32) -> Option<f64> {
         if let Some(w) = self.widths.get(&code) {
             return Some(*w);
+        }
+        if self.named {
+            return None;
         }
         if self.std_only {
             // quote marks differ between encodings; anything beyond ASCII is not known here
