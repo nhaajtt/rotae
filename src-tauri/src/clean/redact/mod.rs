@@ -681,6 +681,8 @@ fn grey(page: &pdfium_render::prelude::PdfPage) -> Result<(u32, u32, Vec<u8>)> {
 /// that the reader stopped on half way.
 fn same_outside(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>), rects: &[[f64; 4]]) -> bool {
     const R: i64 = 6;
+    /// How much brighter or darker a piece may be, of 255.
+    const PALE: i64 = 8;
     if a.0 != b.0 || a.1 != b.1 {
         return false;
     }
@@ -716,6 +718,41 @@ fn same_outside(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>), rects: &[[f64;
             }
             let i = (y * w + x) as usize;
             if (a.2[i] < 128 && !near(&tb, x, y)) || (b.2[i] < 128 && !near(&ta, x, y)) {
+                return false;
+            }
+        }
+    }
+    // and no pale ground came or went: pieces of 16 dots are as bright as a piece at nearly the same place
+    const PIECE: i64 = 16;
+    let bright = |px: &[u8]| {
+        let mut t = vec![0u64; ((w + 1) * (h + 1)) as usize];
+        for y in 0..h {
+            let mut row = 0;
+            for x in 0..w {
+                row += px[(y * w + x) as usize] as u64;
+                t[((y + 1) * (w + 1) + x + 1) as usize] = t[(y * (w + 1) + x + 1) as usize] + row;
+            }
+        }
+        t
+    };
+    let (ba, bb) = (bright(&a.2), bright(&b.2));
+    let mean = |t: &[u64], x: i64, y: i64| {
+        let at = |xx: i64, yy: i64| t[(yy * (w + 1) + xx) as usize] as i64;
+        (at(x + PIECE, y + PIECE) - at(x, y + PIECE) - at(x + PIECE, y) + at(x, y)) / (PIECE * PIECE)
+    };
+    for y in (0..=h - PIECE).step_by(8) {
+        for x in (0..=w - PIECE).step_by(8) {
+            if boxes.iter().any(|q| x < q.2 && x + PIECE > q.0 && y < q.3 && y + PIECE > q.1) {
+                continue;
+            }
+            let here = mean(&ba, x, y);
+            let same = [0, -R, R].iter().any(|dy| {
+                [0, -R, R].iter().any(|dx| {
+                    let (xx, yy) = (x + dx, y + dy);
+                    xx >= 0 && yy >= 0 && xx + PIECE <= w && yy + PIECE <= h && (mean(&bb, xx, yy) - here).abs() <= PALE
+                })
+            });
+            if !same {
                 return false;
             }
         }
@@ -885,6 +922,7 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         let mut user_boxes: Vec<Checked> = Vec::new();
         // the fonts that hold something of the covered text
         let mut touched: std::collections::BTreeSet<ObjectId> = Default::default();
+        let mut redo = false;
         for r in req.iter().filter(|r| !r.rects.is_empty()) {
             let Some(&pid) = pages.get(&(r.page as u32 + 1)) else { bail!("the page {} is not in the file", r.page + 1) };
             let geo = visible_box(&doc, pid).zip(rotation(&doc, pid));
@@ -900,13 +938,21 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                 }),
             };
             match kind {
-                Ok((c, _)) if c.soft.is_some() => {
+                Ok((c, bx)) if c.soft.is_some() => {
                     // the layout worked, something else did not: the picture is of the NEW page, after the layout and with
                     // the letters gone, so nothing of the true width of a covered text is in it
                     let why = c.soft.clone().unwrap_or_default();
                     touched.extend(&c.fonts);
                     let mut bytes = Vec::new();
                     doc.clone().save_to(&mut bytes).map_err(|e| anyhow!("the page could not be drawn: {e}"))?;
+                    // it has to pass the same checks as a page that stays text
+                    let new = checked(c, r, geo, bx);
+                    if let Some(wrong) = wrong_page(&bytes, d, &flat_bytes, &mut looks, &new).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
+                        forced.insert(r.page, format!("{why}; {wrong}"));
+                        soft_pages.remove(&r.page);
+                        redo = true;
+                        continue;
+                    }
                     to_picture(&mut doc, pid, &bytes, r.page, &[])?;
                     done.push(PageOutcome {
                         page: r.page + 1,
@@ -914,9 +960,6 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                     });
                 }
                 Ok((c, bx)) => {
-                    let (vis, rot) = geo.unwrap_or(([0.0, 0.0, W_DEFAULT, H_DEFAULT], 0));
-                    let mut fr = r.rects.clone();
-                    fr.extend(c.bands.iter().chain(&c.places).map(|b| from_user(&vis, rot, b)));
                     touched.extend(&c.fonts);
                     done.push(PageOutcome {
                         page: r.page + 1,
@@ -924,12 +967,12 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                             letters: c.letters,
                             hidden_letters: c.hidden,
                             lines_covered_whole: c.why_whole.len(),
-                            why_whole: c.why_whole,
+                            why_whole: c.why_whole.clone(),
                             boxes_as_drawn: c.boxes_as_drawn,
                             pictures_cut: c.pictures_cut,
                         },
                     });
-                    user_boxes.push(Checked { page: r.page, boxes: bx, fractions: fr, bands: c.bands, count_bands: c.count_bands, expected: c.expected, gone: c.gone });
+                    user_boxes.push(checked(c, r, geo, bx));
                 }
                 Err(reason) => {
                     let scan = ["a picture or a form", "a picture inside", "a gradient"].iter().any(|p| reason.starts_with(p));
@@ -951,6 +994,9 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
                     done.push(PageOutcome { page: r.page + 1, kind: Kind::Picture { reason: format!("{reason}{said}") } });
                 }
             }
+        }
+        if redo {
+            continue;
         }
         for (page, why) in &extra {
             let Some(&pid) = pages.get(&(*page as u32 + 1)) else { continue };
@@ -978,34 +1024,10 @@ pub fn redact_as(d: &[u8], req: &[Request], text: bool) -> Result<Outcome> {
         doc.save_to(&mut out).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
         // the check that runs every time: the copy is opened again and the text under each box is read
         let mut again = false;
-        for Checked { page, boxes: bx, fractions: fr, bands, count_bands, expected, gone } in &user_boxes {
-            if text_left(&out, *page, bx, bands).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
-                forced.insert(*page, "a letter was still readable under a box after cutting, so the page is a picture".into());
+        for c in &user_boxes {
+            if let Some(why) = wrong_page(&out, d, &flat_bytes, &mut looks, c).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))? {
+                forced.insert(c.page, format!("{why}, so it is a picture"));
                 again = true;
-                continue;
-            }
-            #[cfg(test)]
-            if NO_COMPARE.with(|v| v.get()) {
-                continue;
-            }
-            let before = match looks.get(page) {
-                Some(l) => l,
-                None => looks.entry(*page).or_insert(render_grey(d, *page).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?),
-            };
-            let after = render_grey(&out, *page).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?;
-            if !same_outside(before, &after, fr) {
-                forced.insert(*page, "the page did not look the same outside the boxes after cutting, so it is a picture".into());
-                again = true;
-            } else if !count_bands.is_empty() && !skip_count() {
-                // what stands on the lines that were laid out anew is compared by counting its letters
-                let count = |pdf: &[u8]| band_letters(pdf, *page, count_bands).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"));
-                let now = count(&out)?;
-                // the same reader on the original, less the letters that went: what it reads in its own way (a letter of
-                // the next column with its middle on the edge, a hyphen at the end of a line) it reads so in both
-                if now != *expected && now + gone != count(&flat_bytes)? {
-                    forced.insert(*page, "the letters on the changed lines were not what they should be after cutting, so it is a picture".into());
-                    again = true;
-                }
             }
         }
         #[cfg(test)]
@@ -1077,6 +1099,44 @@ pub fn redact_to_file(src: &Path, out: &Path, req: &[Request], text: bool) -> Re
 
 const W_DEFAULT: f64 = 612.0;
 const H_DEFAULT: f64 = 792.0;
+
+/// What is checked on a page whose letters were cut.
+fn checked(c: Cut, r: &Request, geo: Option<(Rect, i64)>, boxes: Vec<Rect>) -> Checked {
+    let (vis, rot) = geo.unwrap_or(([0.0, 0.0, W_DEFAULT, H_DEFAULT], 0));
+    let mut fractions = r.rects.clone();
+    fractions.extend(c.bands.iter().chain(&c.places).map(|b| from_user(&vis, rot, b)));
+    Checked { page: r.page, boxes, fractions, bands: c.bands, count_bands: c.count_bands, expected: c.expected, gone: c.gone }
+}
+
+/// The checks that run every time: the page of the new file is opened again and the text under each box is read, it must
+/// look like the original outside the boxes and the changed lines, and what stands on these lines is compared by
+/// counting its letters. The answer: what is wrong. `looks` keeps the drawn pages of the original.
+fn wrong_page(new: &[u8], d: &[u8], flat: &[u8], looks: &mut std::collections::BTreeMap<usize, (u32, u32, Vec<u8>)>, c: &Checked) -> Result<Option<&'static str>> {
+    if text_left(new, c.page, &c.boxes, &c.bands)? {
+        return Ok(Some("a letter was still readable under a box after cutting"));
+    }
+    #[cfg(test)]
+    if NO_COMPARE.with(|v| v.get()) {
+        return Ok(None);
+    }
+    let before = match looks.get(&c.page) {
+        Some(l) => l,
+        None => looks.entry(c.page).or_insert(render_grey(d, c.page)?),
+    };
+    if !same_outside(before, &render_grey(new, c.page)?, &c.fractions) {
+        return Ok(Some("the page did not look the same outside the boxes after cutting"));
+    }
+    if !c.count_bands.is_empty() && !skip_count() {
+        let count = |pdf: &[u8]| band_letters(pdf, c.page, &c.count_bands);
+        let now = count(new)?;
+        // the same reader on the original, less the letters that went: what it reads in its own way (a letter of the next
+        // column with its middle on the edge, a hyphen at the end of a line) it reads so in both
+        if now != c.expected && now + c.gone != count(flat)? {
+            return Ok(Some("the letters on the changed lines were not what they should be after cutting"));
+        }
+    }
+    Ok(None)
+}
 
 /// What is kept of a page after cutting, for the check that runs every time.
 struct Checked {

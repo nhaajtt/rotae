@@ -549,6 +549,12 @@ fn a_gradient_behind_the_text_stays_and_one_that_ends_there_does_not() {
         (f.end(Dictionary::new()), r)
     };
     same("a gradient as the ground", "", &|n| make(n, false));
+    // it ends where its clip ends: without it the whole page would have the ground
+    FAULT.with(|f| f.set("gradient_ends"));
+    let (pdf, r) = make("Dana", false);
+    let o = go(&pdf, &r);
+    FAULT.with(|f| f.set(""));
+    assert!(matches!(&o.pages[0].kind, Kind::Picture { reason } if reason.contains("did not look the same")), "{:?}", o.pages);
     let (pdf, r) = make("Dana", true);
     assert!(!is_text(&go(&pdf, &r)));
 }

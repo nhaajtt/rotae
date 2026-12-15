@@ -498,7 +498,9 @@ impl<'a> Walker<'a> {
                         .filter_map(|c| self.clip_rects.get(*c).copied().flatten())
                         .fold(self.page, |a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]);
                     if self.collect {
-                        self.seen(&gs.clips, &open);
+                        // it has no end of its own: every clip around it cuts it
+                        let everywhere = if super::planted("gradient_ends") { open } else { [-1e9, -1e9, 1e9, 1e9] };
+                        self.seen(&gs.clips, &everywhere);
                     } else if self.spots().iter().any(|s| meets(&open, std::slice::from_ref(&s.rect)) && !holds(&open, &s.rect, -EDGE)) {
                         return unsure("a gradient that may lie under a box");
                     }
