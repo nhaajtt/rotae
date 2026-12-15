@@ -681,7 +681,7 @@ fn grey(page: &pdfium_render::prelude::PdfPage) -> Result<(u32, u32, Vec<u8>)> {
 /// that the reader stopped on half way.
 fn same_outside(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>), rects: &[[f64; 4]]) -> bool {
     const R: i64 = 6;
-    /// How much brighter or darker a piece may be, of 255.
+    /// How much lighter or darker the ground of a piece may be, of 255.
     const PALE: i64 = 8;
     if a.0 != b.0 || a.1 != b.1 {
         return false;
@@ -722,34 +722,19 @@ fn same_outside(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>), rects: &[[f64;
             }
         }
     }
-    // and no pale ground came or went: pieces of 16 dots are as bright as a piece at nearly the same place
+    // and no pale ground came or went: the lightest dot of a piece is as light as that of a piece at nearly the same place
     const PIECE: i64 = 16;
-    let bright = |px: &[u8]| {
-        let mut t = vec![0u64; ((w + 1) * (h + 1)) as usize];
-        for y in 0..h {
-            let mut row = 0;
-            for x in 0..w {
-                row += px[(y * w + x) as usize] as u64;
-                t[((y + 1) * (w + 1) + x + 1) as usize] = t[(y * (w + 1) + x + 1) as usize] + row;
-            }
-        }
-        t
-    };
-    let (ba, bb) = (bright(&a.2), bright(&b.2));
-    let mean = |t: &[u64], x: i64, y: i64| {
-        let at = |xx: i64, yy: i64| t[(yy * (w + 1) + xx) as usize] as i64;
-        (at(x + PIECE, y + PIECE) - at(x, y + PIECE) - at(x + PIECE, y) + at(x, y)) / (PIECE * PIECE)
-    };
+    let lightest = |px: &[u8], x: i64, y: i64| (y..y + PIECE).flat_map(|yy| &px[(yy * w + x) as usize..(yy * w + x + PIECE) as usize]).copied().max().unwrap_or(0) as i64;
     for y in (0..=h - PIECE).step_by(8) {
         for x in (0..=w - PIECE).step_by(8) {
             if boxes.iter().any(|q| x < q.2 && x + PIECE > q.0 && y < q.3 && y + PIECE > q.1) {
                 continue;
             }
-            let here = mean(&ba, x, y);
+            let here = lightest(&a.2, x, y);
             let same = [0, -R, R].iter().any(|dy| {
                 [0, -R, R].iter().any(|dx| {
                     let (xx, yy) = (x + dx, y + dy);
-                    xx >= 0 && yy >= 0 && xx + PIECE <= w && yy + PIECE <= h && (mean(&bb, xx, yy) - here).abs() <= PALE
+                    xx >= 0 && yy >= 0 && xx + PIECE <= w && yy + PIECE <= h && (lightest(&b.2, xx, yy) - here).abs() <= PALE
                 })
             });
             if !same {
