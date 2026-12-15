@@ -881,6 +881,48 @@ pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<(), String> {
     Ok(())
 }
 
+/// The tag of six capitals that makers put before the name of a cut font ("ABCDEF+Arial") is often made from the
+/// letters that the font holds: a font cut here gets a tag of its own place among the fonts cut in the file instead.
+pub fn fixed_tag(doc: &mut Document, f: ObjectId, n: usize) {
+    if super::planted("keep_font_tag") {
+        return;
+    }
+    let mut tag = *b"AAAAAA";
+    let mut k = n;
+    for c in tag.iter_mut().rev() {
+        *c = b'A' + (k % 26) as u8;
+        k /= 26;
+    }
+    fn retag(d: &mut Dictionary, tag: &[u8; 6]) {
+        for key in [b"BaseFont".as_slice(), b"FontName"] {
+            if let Ok(Object::Name(v)) = d.get_mut(key) {
+                if v.len() > 7 && v[6] == b'+' && v[..6].iter().all(u8::is_ascii_uppercase) {
+                    v[..6].copy_from_slice(tag);
+                }
+            }
+        }
+        if let Ok(Object::Dictionary(fd)) = d.get_mut(b"FontDescriptor") {
+            retag(fd, tag);
+        }
+    }
+    let mut ids = vec![f];
+    if let Ok(fd) = doc.get_dictionary(f) {
+        if let Some(Object::Array(a)) = fd.get(b"DescendantFonts").ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o) {
+            ids.extend(a.iter().filter_map(|o| o.as_reference().ok()));
+        }
+    }
+    for id in ids.clone() {
+        if let Some(r) = doc.get_dictionary(id).ok().and_then(|d| d.get(b"FontDescriptor").ok()).and_then(|o| o.as_reference().ok()) {
+            ids.push(r);
+        }
+    }
+    for id in ids {
+        if let Ok(d) = doc.get_dictionary_mut(id) {
+            retag(d, &tag);
+        }
+    }
+}
+
 /// A small TrueType font for the tests: glyph `g` is a triangle whose points depend on `g`, so that the outline of
 /// each letter can be found in the file.
 #[cfg(test)]

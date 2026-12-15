@@ -14,7 +14,13 @@
 //!   centred there); the first and the last item both stand at such places (justified or a full line: the groups stand
 //!   from both sides and the cover fills what is between, which is the width of the line minus the visible text).
 //!   "Other lines" are untouched ones and touched ones with a different covered text: the same covered text twice
-//!   proves nothing. Columns (a gap of an em or more) each go by themselves.
+//!   proves nothing. Columns (a gap of an em or more) each go by themselves; beside a covered text the size of a gap
+//!   follows from the covered text, so there a column begins only where other lines show one (a start or an end of
+//!   at least two of them).
+//! - A covered text that stands alone in its part of the line (a cell) is covered over its column as the other lines
+//!   show it: from the first start to the last end of the lines that start where it starts, end where it ends or
+//!   have their middle at its middle. In a column of entries of one width the covered entry meets both the starts and
+//!   the ends of the others; an entry of another width meets only one of them; both give the same column.
 //! - A line, or a column of it, that none of this fits is covered whole, from the left to the right edge of the text
 //!   area of the page, and the result says how many and why.
 //! - Room: to the margin of the page or the next column. Not enough for three em: the cover is shorter, down to one em;
@@ -23,7 +29,9 @@
 //!
 //! What still can be said about a covered text: which words stand on a line shows that the covered text fitted there.
 //! On full lines, and more so on many of them with the same name, this bounds its length. A table column made to fit
-//! its longest word shows it too. "Cover whole lines" closes the first.
+//! its longest word shows it too. "Cover whole lines" closes the first. Where the alignment of a part of a line is
+//! read from the places of its own ends, an end that by chance falls on a place two other lines share (to
+//! a twentieth of a point) can choose another reading than the other widths do.
 
 use super::content::{mul, Gl, Rect, Unsure};
 
@@ -39,6 +47,8 @@ const COVER_MIN: f64 = 1.0;
 const SPACE_MIN: f64 = 0.2;
 /// A gap inside a group smaller than this is a kern; a bigger one is a space.
 const KERN: f64 = 0.15;
+/// A kern smaller than this, in em, is the rounding of the program that wrote the page: it is not kept.
+pub const KERN_KEEP: f64 = 0.008;
 /// A gap of this size or more begins a new group (a column).
 const COLUMN: f64 = 1.0;
 /// Two items keep at least this much between them, in em.
@@ -47,8 +57,10 @@ const CLEAR: f64 = 0.1;
 pub const INSET: f64 = 18.0;
 /// Fallback for the width of a space, in thousandths of the size.
 const SPACE: f64 = 280.0;
-/// How exactly places must agree to count as the same place, in points.
-const SAME: f64 = 0.02;
+/// How exactly places must agree to count as the same place, in points: a little more than a twentieth of a point,
+/// the unit in which LibreOffice places the ends of justified lines (so one line can end a twentieth later than the
+/// others).
+const SAME: f64 = 0.06;
 /// How far the middle of a line may lie from the middle of the page, in points.
 const MIDDLE: f64 = 0.25;
 
@@ -167,6 +179,48 @@ fn anchor(list: &[Spot], ang: i64, x: f64, own: i64, tol: f64) -> Option<f64> {
     (ids.len() >= 2).then(|| hit[0].1)
 }
 
+/// A kern between two letters of a group as the copy writes it: a program rounds the place of every letter, so a kern
+/// below eight thousandths of an em says where the line had run before it (on the covered text) and is no kern; the
+/// others are kept to a ten-thousandth of an em.
+fn kept_kern(v: f64, em: f64) -> f64 {
+    if v.abs() < KERN_KEEP * em {
+        0.0
+    } else {
+        (v / em * 1e4).round() / 1e4 * em
+    }
+}
+
+/// The column of a covered text that stands alone in its part of a line, as the other lines show it: from the first
+/// start to the last end of the lines that start where it starts, end where it ends or have their middle where it
+/// has its middle (each counted when lines of at least two other classes do). Its own start, end and middle follow
+/// from its width unless the alignment is known; so the cover must not depend on which of them met a place of the
+/// page. In a column of entries of one width (numbers, codes, dates) the covered entry meets the starts and the
+/// ends of the others at once; any other entry meets only one of them: both give the column.
+fn column_of(ctx: &Ctx, ang: i64, s: f64, e: f64, own: i64) -> Option<(f64, f64)> {
+    let mid = (s + e) / 2.0;
+    let n = ctx.starts.len();
+    let pick = |test: &dyn Fn(usize) -> bool| -> Vec<usize> {
+        let v: Vec<usize> = (0..n).filter(|&i| ctx.starts[i].0 == ang && ctx.starts[i].2 != own && test(i)).collect();
+        let mut ids: Vec<i64> = v.iter().map(|&i| ctx.starts[i].2).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.len() >= 2 {
+            v
+        } else {
+            Vec::new()
+        }
+    };
+    let mut all = pick(&|i| (ctx.starts[i].1 - s).abs() <= SAME);
+    all.extend(pick(&|i| (ctx.ends[i].1 - e).abs() <= SAME));
+    all.extend(pick(&|i| (ctx.mids[i].1 - mid).abs() <= MIDDLE));
+    if all.is_empty() {
+        return None;
+    }
+    let a = all.iter().map(|&i| ctx.starts[i].1).fold(f64::MAX, f64::min);
+    let z = all.iter().map(|&i| ctx.ends[i].1).fold(f64::MIN, f64::max);
+    Some((a, z))
+}
+
 fn space_page(g: &Gl, p: &P) -> f64 {
     let w = if g.spw > 0.0 { g.spw } else { SPACE };
     w / 1000.0 * g.st.fs.abs() * g.st.th * p.n
@@ -253,6 +307,16 @@ struct Pending {
 /// Reads all letters of the page and decides, for every line that has a covered letter, where each visible piece of
 /// it starts, and what is drawn over each covered text.
 pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Plan, Unsure> {
+    // the space of a font is known from the font only where a space of it stays on the page: a cut font lists the
+    // letters it was made with, and when the only space of a font is in the covered text, its list says so
+    if !super::planted("space_from_font") {
+        let kept: Vec<(Vec<u8>, u64)> = objs.iter().flatten().filter(|g| g.blank && !g.removed()).map(|g| (g.st.font.clone(), g.spw.to_bits())).collect();
+        for g in objs.iter_mut().flatten() {
+            if !kept.iter().any(|(f, w)| *f == g.st.font && *w == g.spw.to_bits()) {
+                g.spw = 0.0;
+            }
+        }
+    }
     let mut plan = Plan {
         touched: vec![false; objs.len()],
         out: objs.iter().map(|g| vec![Out::default(); g.len()]).collect(),
@@ -554,7 +618,7 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
         }
     }
     let last = items.len() - 1;
-    let space_glyph = |i: usize| gm[i].g.space;
+    let space_glyph = |i: usize| gm[i].g.blank;
     let word_gap = |a: usize, b: usize| -> f64 {
         if e[a] >= KERN * gm[a].em && !space_glyph(a) && !space_glyph(b) {
             space_page(gm[a].g, gm[a].p)
@@ -569,13 +633,14 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
     let mut a0 = 0;
     for t in 1..items.len() {
         let a = items[t - 1].hi;
-        let split = wide_gap(a)
-            && match (items[t - 1].kind, items[t].kind) {
-                (Kind::Run, Kind::Run) => false,
-                (Kind::Run, Kind::Group) => anchor(&ctx.starts, ang, old(t).0, me, SAME).is_some(),
-                (Kind::Group, Kind::Run) => anchor(&ctx.ends, ang, old(t - 1).1, me, SAME).is_some(),
-                (Kind::Group, Kind::Group) => true,
-            };
+        // beside a covered text the size of the gap follows from the covered text: there only places that other
+        // lines show decide
+        let split = match (items[t - 1].kind, items[t].kind) {
+            (Kind::Run, Kind::Run) => false,
+            (Kind::Run, Kind::Group) => anchor(&ctx.starts, ang, old(t).0, me, SAME).is_some(),
+            (Kind::Group, Kind::Run) => anchor(&ctx.ends, ang, old(t - 1).1, me, SAME).is_some(),
+            (Kind::Group, Kind::Group) => wide_gap(a),
+        };
         if split {
             segs.push((a0, t - 1));
             a0 = t;
@@ -589,6 +654,11 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
         .map(|&(sa, sb)| {
             let (s_old, e_old) = (old(sa).0, old(sb).1);
             let has_run = items[sa..=sb].iter().any(|it| it.kind == Kind::Run);
+            if sa == sb && items[sa].kind == Kind::Run && !super::planted("run_alone_aligned") {
+                if let Some((a, z)) = column_of(ctx, ang, s_old, e_old, me) {
+                    return Al::Fill(a, z);
+                }
+            }
             let st = anchor(&ctx.starts, ang, s_old, me, SAME);
             let en = anchor(&ctx.ends, ang, e_old, me, SAME);
             match (st, en) {
@@ -633,11 +703,17 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
                 continue;
             }
             for j in it.lo..it.hi {
-                let step = if exact_spaces || e[j] < KERN * gm[j].em { e[j] } else { word_gap(j, j + 1) * s };
-                let nat = if gm[j].g.space && !exact_spaces { gm[j].nat * s } else { gm[j].nat };
+                let step = if exact_spaces {
+                    e[j]
+                } else if e[j] < KERN * gm[j].em {
+                    kept_kern(e[j], gm[j].em)
+                } else {
+                    word_gap(j, j + 1) * s
+                };
+                let nat = if gm[j].g.blank && !exact_spaces { gm[j].nat * s } else { gm[j].nat };
                 rel[j + 1] = rel[j] + nat + step;
             }
-            let nl = if gm[it.hi].g.space && !exact_spaces { gm[it.hi].nat * s } else { gm[it.hi].nat };
+            let nl = if gm[it.hi].g.blank && !exact_spaces { gm[it.hi].nat * s } else { gm[it.hi].nat };
             width[t] = rel[it.hi] + nl;
         }
         (rel, width)

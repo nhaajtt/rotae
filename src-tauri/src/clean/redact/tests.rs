@@ -669,7 +669,8 @@ fn rest_of_page(d: &[u8], rects: &[[f64; 4]]) -> u64 {
     let Ok(doc) = crate::engines::pdf::pdfium().unwrap().load_pdf_from_byte_slice(d, None) else { return 0 };
     let Ok(page) = doc.pages().get(0) else { return 0 };
     let ph = page.height().value as f64;
-    let bands: Vec<(f64, f64)> = rects.iter().map(|r| (ph * (1.0 - r[1] - r[3]) - 0.6 * r[3] * ph, ph * (1.0 - r[1]) + 0.6 * r[3] * ph)).collect();
+    // the line of a box only: its middle a third of the height of the box around the middle of the box
+    let bands: Vec<(f64, f64)> = rects.iter().map(|r| (ph * (1.0 - r[1] - r[3] / 2.0) - r[3] * ph / 3.0, ph * (1.0 - r[1] - r[3] / 2.0) + r[3] * ph / 3.0)).collect();
     let mut items: Vec<(u8, [i64; 4])> = Vec::new();
     for o in page.objects().iter() {
         let Ok(q) = o.bounds() else { continue };
@@ -687,7 +688,8 @@ fn rest_of_page(d: &[u8], rects: &[[f64; 4]]) -> u64 {
     hs.finish()
 }
 
-/// Where a name stands on page 1 (fractions of the page, top left), and how many lines the page has.
+/// Where a name stands on page 1 (fractions of the page, top left), and a fingerprint of the lines of the page with
+/// every place of the name marked: two originals with the same line breaks have the same one.
 fn real_boxes(d: &[u8], name: &str) -> (Vec<[f64; 4]>, usize) {
     let doc = crate::engines::pdf::pdfium().unwrap().load_pdf_from_byte_slice(d, None).unwrap();
     let page = doc.pages().get(0).unwrap();
@@ -701,8 +703,15 @@ fn real_boxes(d: &[u8], name: &str) -> (Vec<[f64; 4]>, usize) {
             Some((c.unicode_char()?, [b.left().value as f64, b.top().value as f64, b.right().value as f64, b.bottom().value as f64]))
         })
         .collect();
-    let lines = cs.iter().filter(|c| c.0 == '\n' || c.0 == '\r').count();
     let want: Vec<char> = name.chars().collect();
+    let lines = {
+        use std::hash::{Hash, Hasher};
+        let all: String = cs.iter().map(|c| if c.0 == '\r' { '\n' } else { c.0 }).collect();
+        let marked = all.replace(name, "\u{1}");
+        let mut hs = std::collections::hash_map::DefaultHasher::new();
+        marked.split('\n').map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().hash(&mut hs);
+        hs.finish() as usize
+    };
     let mut rects = Vec::new();
     let mut i = 0;
     while i + want.len() <= cs.len() {

@@ -642,9 +642,12 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
             let usage = fontcut::usage(&doc);
             let all: std::collections::BTreeSet<ObjectId> = covered.values().flat_map(|c| c.0.iter().copied()).collect();
             let mut bad: BTreeMap<ObjectId, String> = BTreeMap::new();
-            for f in &all {
-                if let Err(why) = fontcut::cut(&mut doc, *f, &usage) {
-                    bad.insert(*f, why);
+            for (n, f) in all.iter().enumerate() {
+                match fontcut::cut(&mut doc, *f, &usage) {
+                    Ok(()) => fontcut::fixed_tag(&mut doc, *f, n),
+                    Err(why) => {
+                        bad.insert(*f, why);
+                    }
                 }
             }
             let mut trouble = false;

@@ -21,6 +21,8 @@ pub struct Font {
     scale: f64,
     /// Codes that the table to Unicode maps to a space: they leave no letter for a reader to count.
     blank: std::collections::BTreeSet<u32>,
+    /// Codes that the table to Unicode maps to U+0020: the space of the font.
+    spaces: std::collections::BTreeSet<u32>,
     /// The font has a table to Unicode: it, not the code 32, says which codes are spaces.
     has_unicode: bool,
 }
@@ -78,7 +80,7 @@ impl Font {
     pub fn load(doc: &Document, f: &Dictionary) -> Option<Font> {
         let mut font = Self::load_widths(doc, f)?;
         font.has_unicode = matches!(get(doc, f, b"ToUnicode"), Some(Object::Stream(_)));
-        font.blank = blank_codes(doc, f);
+        (font.blank, font.spaces) = blank_codes(doc, f);
         Some(font)
     }
 
@@ -103,6 +105,7 @@ impl Font {
             descent: -250.0,
             scale: 1.0,
             blank: Default::default(),
+            spaces: Default::default(),
             has_unicode: false,
         };
         let set_asc = |font: &mut Font, d: Option<&Dictionary>| {
@@ -189,9 +192,13 @@ impl Font {
         }
     }
 
-    /// The width of the space of the font in thousandths (0 when it has none or the codes are not letters).
+    /// The width of the space of the font in thousandths (0 when it has none or the codes are not letters). With a
+    /// table to Unicode the space is the code it maps to U+0020: in a font whose codes are numbered in the order the
+    /// letters first appear, code 32 is some letter, and which one depends on the text before it.
     pub fn space_width(&self) -> f64 {
-        if self.two_byte {
+        if self.has_unicode {
+            self.spaces.iter().find_map(|c| self.width(*c)).unwrap_or(0.0)
+        } else if self.two_byte {
             0.0
         } else {
             self.width(32).unwrap_or(0.0)
@@ -214,11 +221,11 @@ impl Font {
     }
 }
 
-/// The codes that the table to Unicode of a font maps to a space.
-fn blank_codes(doc: &Document, f: &Dictionary) -> std::collections::BTreeSet<u32> {
-    let mut out = std::collections::BTreeSet::new();
-    let Some(Object::Stream(st)) = get(doc, f, b"ToUnicode") else { return out };
-    let Ok(bytes) = st.decompressed_content_with_limit(4 << 20) else { return out };
+/// The codes that the table to Unicode of a font maps to a space, and those of them that map to U+0020.
+fn blank_codes(doc: &Document, f: &Dictionary) -> (std::collections::BTreeSet<u32>, std::collections::BTreeSet<u32>) {
+    let (mut out, mut sp) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    let Some(Object::Stream(st)) = get(doc, f, b"ToUnicode") else { return (out, sp) };
+    let Ok(bytes) = st.decompressed_content_with_limit(4 << 20) else { return (out, sp) };
     let text = String::from_utf8_lossy(&bytes);
     let hex = |t: &str| t.strip_prefix('<').and_then(|t| t.strip_suffix('>')).and_then(|h| u32::from_str_radix(h, 16).ok());
     let toks: Vec<&str> = text.split_whitespace().collect();
@@ -231,6 +238,9 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> std::collections::BTreeSet<u32
                     if let (Some(c), Some(u)) = (hex(toks[i]), hex(toks[i + 1])) {
                         if u == 0x20 || u == 0xA0 {
                             out.insert(c);
+                        }
+                        if u == 0x20 {
+                            sp.insert(c);
                         }
                     }
                     i += 2;
@@ -245,6 +255,9 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> std::collections::BTreeSet<u32
                                 if u + k == 0x20 || u + k == 0xA0 {
                                     out.insert(lo + k);
                                 }
+                                if u + k == 0x20 {
+                                    sp.insert(lo + k);
+                                }
                             }
                         }
                     }
@@ -254,5 +267,5 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> std::collections::BTreeSet<u32
             _ => i += 1,
         }
     }
-    out
+    (out, sp)
 }

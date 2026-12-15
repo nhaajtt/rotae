@@ -37,6 +37,8 @@ pub(super) struct Spec {
     pub pages: Vec<(String, Vec<[f64; 4]>)>,
     pub rotate: Option<i64>,
     pub two_byte: bool,
+    /// The widths of the font list only the letters that the pages use (the others are 0), like a cut font.
+    pub widths_used: bool,
 }
 
 pub(super) struct Surr {
@@ -226,7 +228,7 @@ fn one(lines: Vec<Ln>, fl: Vec<Ln>, extra: &str) -> Spec {
         c += &l.c;
     }
     c += extra;
-    Spec { pages: vec![(c, bx)], rotate: None, two_byte: false }
+    Spec { pages: vec![(c, bx)], rotate: None, two_byte: false, widths_used: false }
 }
 
 const PRE: &str = "Alpha    ";
@@ -381,7 +383,7 @@ fn s_framed(w: &str) -> Spec {
 fn s_table_col(w: &str) -> Spec {
     let mut c = String::new();
     let rows = [("Name", "Amount"), ("@", "120"), ("Dana", "88"), ("Mira", "17")];
-    let mut s = Spec { pages: vec![], rotate: None, two_byte: false };
+    let mut s = Spec { pages: vec![], rotate: None, two_byte: false, widths_used: false };
     let mut bx = vec![];
     for (i, (a, b)) in rows.iter().enumerate() {
         let y = 720.0 - 22.0 * i as f64;
@@ -402,7 +404,7 @@ fn s_table_col(w: &str) -> Spec {
 fn s_two_pages(w: &str) -> Spec {
     let a = one(vec![left(Enc(false), &["Alpha", "@", "end"], w, 72.0, 700.0, FS)], fills(0, 0.0), "");
     let b = one(vec![tex(&TJ_TOKS, w, 72.0, 600.0, 468.0)], fills(1, 0.0), "");
-    Spec { pages: a.pages.into_iter().chain(b.pages).collect(), rotate: None, two_byte: false }
+    Spec { pages: a.pages.into_iter().chain(b.pages).collect(), rotate: None, two_byte: false, widths_used: false }
 }
 
 fn s_two_sizes(w: &str) -> Spec {
@@ -433,7 +435,7 @@ fn s_turned(w: &str) -> Spec {
             bx.push([700.0 - (l.y + 12.0), a + 0.3, 700.0 - (l.y - 5.0), b - 0.1]);
         }
     }
-    Spec { pages: vec![(c + "Q\n", bx)], rotate: None, two_byte: false }
+    Spec { pages: vec![(c + "Q\n", bx)], rotate: None, two_byte: false, widths_used: false }
 }
 
 fn s_two_byte(w: &str) -> Spec {
@@ -479,6 +481,74 @@ fn s_columns_three(w: &str) -> Spec {
     s
 }
 
+/// A table whose every cell has its own four border lines, as word processors write them. The first column is narrow,
+/// so long words end close to its right border.
+fn s_ruled_cells(w: &str) -> Spec {
+    let mut c = String::from("0.5 w\n");
+    let mut bx = vec![];
+    let cols = [72.0, 142.0, 300.0, 400.0];
+    let rows = [("Name", "City", "Sum"), ("@", "Rome", "120"), ("Dana", "Oslo", "88"), ("Mira", "Bern", "17")];
+    for (i, (a, b, d)) in rows.iter().enumerate() {
+        let y = 720.0 - 22.0 * i as f64;
+        let name = if *a == "@" { w } else { a };
+        for (k, t) in [name, b, d].iter().enumerate() {
+            let (x0, x1) = (cols[k], cols[k + 1]);
+            c += &format!("BT /F1 12 Tf {} {y} Td ({t}) Tj ET\n", x0 + 4.0);
+            let (lo, hi) = (y - 6.0, y + 16.0);
+            c += &format!("{x0} {lo} m {x1} {lo} l S\n{x0} {hi} m {x1} {hi} l S\n{x0} {lo} m {x0} {hi} l S\n{x1} {lo} m {x1} {hi} l S\n");
+        }
+        if *a == "@" {
+            if 76.0 + hw(w, FS) > 140.0 {
+                BAD.with(|v| v.set(true));
+            }
+            bx.push(box_at(76.0, hw(w, FS), y));
+        }
+    }
+    let mut s = one(vec![], fills(0, 0.0), &c);
+    s.pages[0].1.extend(bx);
+    s
+}
+
+/// A column of entries of one width (numbers, codes) aligned to the right, with a column after it: the covered entry
+/// is as wide as the others or not.
+fn s_one_width(w: &str) -> Spec {
+    let r = words40()[20].clone();
+    let mut c = String::new();
+    let mut bx = vec![];
+    for (i, b) in ["@", r.as_str(), r.as_str(), r.as_str()].iter().enumerate() {
+        let y = 720.0 - 22.0 * i as f64;
+        let t = if *b == "@" { w } else { b };
+        let x = 300.0 - hw(t, FS);
+        if x < 160.0 {
+            BAD.with(|v| v.set(true));
+        }
+        c += &format!("BT /F1 12 Tf {x} {y} Td ({t}) Tj ET\nBT /F1 12 Tf 400 {y} Td ({}) Tj ET\n", 17 + i);
+        if *b == "@" {
+            bx.push(box_at(x, hw(w, FS), y));
+        }
+    }
+    let mut s = one(vec![], fills(0, 0.0), &c);
+    s.pages[0].1.extend(bx);
+    s
+}
+
+/// A table whose cells are written one by one in a font that lists only the letters it uses: the only space of the
+/// font is the one in the covered name, when the name has one.
+fn s_lone_space(w: &str) -> Spec {
+    let t = if w.len() % 2 == 1 && w.len() > 2 { format!("{} {}", &w[..1], &w[1..]) } else { w.to_string() };
+    let c = format!(
+        "BT /F1 12 Tf 72 700 Td (Name) Tj ET\nBT /F1 12 Tf 160 700 Td ({t}) Tj ET\nBT /F1 12 Tf 72 676 Td (Rent) Tj ET\nBT /F1 12 Tf 330 676 Td (Paid) Tj ET\nBT /F1 12 Tf 72 652 Td (Heat) Tj ET\nBT /F1 12 Tf 330 652 Td (Due) Tj ET\n"
+    );
+    Spec { pages: vec![(c, vec![box_at(160.0, hw(&t, FS), 700.0)])], rotate: None, two_byte: false, widths_used: true }
+}
+
+/// A marker behind the covered word only, as wide as the word.
+fn s_highlighted(w: &str) -> Spec {
+    let l = left(Enc(false), &["Alpha", "@", "end"], w, 72.0, 700.0, FS);
+    let (a, b) = l.at[0];
+    one(vec![l], fills(0, 0.0), &format!("1 1 0 rg {a} 697 {} 13 re f 0 g\n", b - a))
+}
+
 pub(super) fn surroundings() -> Vec<Surr> {
     let t = |name, spec: fn(&str) -> Spec| Surr { name, spec };
     vec![
@@ -512,6 +582,10 @@ pub(super) fn surroundings() -> Vec<Surr> {
         t("a covered word alone, place nothing else shares", s_alone),
         t("alignment that cannot be told", s_unknown),
         t("table with three columns", s_columns_three),
+        t("table with ruled cells", s_ruled_cells),
+        t("highlighted", s_highlighted),
+        t("a column of numbers of one width", s_one_width),
+        t("a cell with the only space of its font", s_lone_space),
     ]
 }
 
@@ -580,11 +654,33 @@ fn build_spec(s: &Spec) -> Vec<u8> {
     let mut doc = Document::with_version("1.7");
     let pages = doc.new_object_id();
     let font = if s.two_byte {
+        // like makers that name a cut font after the letters it holds ("ABCDEF+Foo")
+        let mut h: u32 = 7;
+        for b in s.pages.iter().flat_map(|p| p.0.bytes()) {
+            h = h.wrapping_mul(31).wrapping_add(b as u32);
+        }
+        let name: String = (0..6).map(|k| (b'A' + ((h >> (k * 5)) % 26) as u8) as char).collect::<String>() + "+Foo";
+        let name = name.as_str();
         let widths: Vec<Object> = (32..127).map(|c| Object::Integer(std14::HELVETICA[c - 32] as i64)).collect();
         let ff = doc.add_object(Stream::new(Dictionary::new(), super::fontcut::synthetic(128)));
-        let fdesc = doc.add_object(dictionary! {"Type" => "FontDescriptor", "FontName" => "Foo", "Flags" => 4, "FontBBox" => vec![0.into(), 0.into(), 1000.into(), 1000.into()], "ItalicAngle" => 0, "Ascent" => 800, "Descent" => -200, "CapHeight" => 700, "StemV" => 80, "FontFile2" => ff});
-        let cf = doc.add_object(dictionary! {"Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => "Foo", "CIDToGIDMap" => "Identity", "FontDescriptor" => fdesc, "DW" => 1000, "W" => vec![Object::Integer(32), Object::Array(widths)]});
-        dictionary! {"Type" => "Font", "Subtype" => "Type0", "BaseFont" => "Foo", "Encoding" => "Identity-H", "DescendantFonts" => vec![Object::Reference(cf)]}
+        let fdesc = doc.add_object(dictionary! {"Type" => "FontDescriptor", "FontName" => name, "Flags" => 4, "FontBBox" => vec![0.into(), 0.into(), 1000.into(), 1000.into()], "ItalicAngle" => 0, "Ascent" => 800, "Descent" => -200, "CapHeight" => 700, "StemV" => 80, "FontFile2" => ff});
+        let cf = doc.add_object(dictionary! {"Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => name, "CIDToGIDMap" => "Identity", "FontDescriptor" => fdesc, "DW" => 1000, "W" => vec![Object::Integer(32), Object::Array(widths)]});
+        dictionary! {"Type" => "Font", "Subtype" => "Type0", "BaseFont" => name, "Encoding" => "Identity-H", "DescendantFonts" => vec![Object::Reference(cf)]}
+    } else if s.widths_used {
+        let mut used = [false; 128];
+        for p in &s.pages {
+            let mut inside = false;
+            for b in p.0.bytes() {
+                match b {
+                    b'(' => inside = true,
+                    b')' => inside = false,
+                    b if inside && (32..127).contains(&b) => used[b as usize] = true,
+                    _ => {}
+                }
+            }
+        }
+        let widths: Vec<Object> = (32..127).map(|c| Object::Integer(if used[c] { std14::HELVETICA[c - 32] as i64 } else { 0 })).collect();
+        dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "ABCDEF+Sans", "FirstChar" => 32, "LastChar" => 126, "Widths" => widths}
     } else {
         dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica"}
     };
@@ -770,6 +866,78 @@ fn copies_are_equal_byte_for_byte_with_600_words() {
     all_equal(&words());
 }
 
+/// A box drawn by hand is wider or narrower than the word under it; over text it counts only as "these letters go".
+/// The same word under boxes of other sizes must give the same copy, byte for byte. The tables and the drawings
+/// beside a word get boxes that reach out to their lines; every other surrounding small ones.
+#[test]
+fn boxes_of_other_sizes_over_the_same_word_give_the_same_copy() {
+    let bad = other_boxes();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_drawing_dropped_because_it_lies_under_a_box_is_seen() {
+    FAULT.with(|f| f.set("drop_under_box"));
+    let bad = other_boxes();
+    FAULT.with(|f| f.set(""));
+    assert!(bad.iter().any(|l| l.starts_with("table with ruled cells")), "planted fault drop_under_box: {bad:?}");
+}
+
+#[test]
+fn a_cell_border_that_follows_the_covered_word_is_seen() {
+    seen("table with ruled cells", "no_fixed_ends");
+}
+
+#[test]
+fn a_covered_cell_aligned_by_its_own_ends_is_seen() {
+    seen("a column of numbers of one width", "run_alone_aligned");
+}
+
+fn other_boxes() -> Vec<String> {
+    // growth of the box to the left, below, to the right and above, in points (less than a space beside the word)
+    let tables = ["table cell right-aligned", "table column", "table with three columns", "table with ruled cells"];
+    let drawn = ["highlighted", "underlined", "framed"];
+    let small: [[f64; 4]; 3] = [[1.0, 1.0, 1.0, 1.0], [0.0, -2.0, 0.8, -2.0], [-0.2, 0.0, 1.2, 3.0]];
+    let big: [[f64; 4]; 3] = [[3.2, 4.0, 3.2, 2.0], [0.0, 1.0, 6.0, 0.0], [2.0, -3.0, 0.0, -3.0]];
+    let mid: [[f64; 4]; 2] = [[3.0, 4.0, 3.0, 2.0], [0.0, 3.0, 3.0, -3.0]];
+    let list: Vec<String> = words40().into_iter().step_by(5).collect();
+    let mut bad = Vec::new();
+    NO_VERIFY.with(|v| v.set(true));
+    NO_COMPARE.with(|v| v.set(true));
+    for s in surroundings() {
+        let mut grow: Vec<[f64; 4]> = small.to_vec();
+        if tables.contains(&s.name) {
+            grow.extend(big);
+        } else if drawn.contains(&s.name) {
+            grow.extend(mid);
+        }
+        let (mut same, mut all) = (0, 0);
+        for w in &list {
+            let Some(spec) = spec_if_fits(&s, w) else { continue };
+            let first = redact(&build_spec(&spec), &requests(&spec)).unwrap_or_else(|e| panic!("{e}")).pdf;
+            for g in &grow {
+                let mut sp = (s.spec)(w);
+                for (_, bx) in sp.pages.iter_mut() {
+                    for b in bx.iter_mut() {
+                        *b = [b[0] - g[0], b[1] - g[1], b[2] + g[2], b[3] + g[3]];
+                    }
+                }
+                all += 1;
+                let o = redact(&build_spec(&sp), &requests(&sp)).unwrap_or_else(|e| panic!("{e}"));
+                same += usize::from(o.pdf == first);
+            }
+        }
+        let l = format!("{}\t{} of {} copies with other boxes equal", s.name, same, all);
+        record_to("boxes", &l);
+        if same != all || all == 0 {
+            bad.push(l);
+        }
+    }
+    NO_VERIFY.with(|v| v.set(false));
+    NO_COMPARE.with(|v| v.set(false));
+    bad
+}
+
 fn find(name: &str) -> Surr {
     surroundings().into_iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no surrounding {name}"))
 }
@@ -797,6 +965,16 @@ fn seen(name: &str, fault: &'static str) {
     FAULT.with(|f| f.set(""));
     record_to("planted", &line);
     assert!(e.equal < e.fit, "planted fault {fault} in {name}: still {} of {} copies equal", e.equal, e.fit);
+}
+
+#[test]
+fn a_space_known_only_from_the_covered_name_is_seen() {
+    seen("a cell with the only space of its font", "space_from_font");
+}
+
+#[test]
+fn a_font_tag_made_from_the_letters_is_seen() {
+    seen("two-byte codes", "keep_font_tag");
 }
 
 #[test]

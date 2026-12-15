@@ -112,12 +112,19 @@ pub struct Walker<'a> {
     clip_drop: Vec<bool>,
     clip_near: Vec<bool>,
     clip_no: usize,
+    /// The bounds (page space) of every straight path piece that is painted, in the order they appear.
+    paths: Vec<Rect>,
+    path_no: usize,
     /// Things that make the page worth a picture of its new self, not a failure of the layout.
     pub soft: Vec<String>,
 }
 
 /// Lines and rectangles keep no end within this many points of a box that holds letters.
 const EDGE: f64 = 2.5;
+/// Two path ends this close (points) stand at the same place.
+const SHARED: f64 = 0.05;
+/// A path end this close to the end of the letters it follows (in em) is the rounding of the program.
+const ROUNDING: f64 = 0.05;
 
 /// What a letter was drawn with.
 #[derive(Clone)]
@@ -164,7 +171,7 @@ pub(super) struct Gl {
 }
 
 impl Gl {
-    fn removed(&self) -> bool {
+    pub(super) fn removed(&self) -> bool {
         self.hit || self.hidden
     }
 }
@@ -302,6 +309,8 @@ impl<'a> Walker<'a> {
             clip_drop: Vec::new(),
             clip_near: Vec::new(),
             clip_no: 0,
+            paths: Vec::new(),
+            path_no: 0,
             soft: Vec::new(),
         }
     }
@@ -347,12 +356,14 @@ impl<'a> Walker<'a> {
     pub fn run(&mut self, ops: Vec<Operation>, res: &Dictionary, ctm: Mat) -> Result<Vec<Operation>, Unsure> {
         self.collect = true;
         self.clip_no = 0;
+        self.path_no = 0;
         self.walk(ops.clone(), res, ctm)?;
         self.plan = plan_page(&mut self.objs, self.boxes, self.page, self.whole_mode)?;
         self.decide_clips();
         self.collect = false;
         self.obj_no = 0;
         self.clip_no = 0;
+        self.path_no = 0;
         self.stats = Stats { whole: self.plan.whole.clone(), expected_in_bands: self.plan.expected_in_bands, count_bands: self.plan.count_bands.clone(), ..Stats::default() };
         self.walk(ops, res, ctm)
     }
@@ -642,6 +653,11 @@ impl<'a> Walker<'a> {
                 out.extend(sub);
                 continue;
             };
+            let pi = self.path_no;
+            self.path_no += 1;
+            if self.collect {
+                self.paths.push(b);
+            }
             let lines = self.touching(&b)?;
             let under = meets(&b, &near);
             if !under && lines.is_empty() {
@@ -678,14 +694,16 @@ impl<'a> Walker<'a> {
                 }
                 let inside = b[0] >= e[0] && b[2] <= e[2] && b[1] >= e[1] && b[3] <= e[3];
                 let (tx, ty) = (b[0] <= e[0] && b[2] >= e[2], b[1] <= e[1] && b[3] >= e[3]);
-                if inside {
+                // a box over text counts only as "these letters go": what lies under it is decided by the layout
+                let letters = self.plan.box_letters.get(ei).copied().unwrap_or(false);
+                if inside && (!letters || super::planted("drop_under_box")) {
                     dropped = true;
                     break;
                 }
                 if clip && !(tx && ty) {
                     return unsure("a clip that ends under a box");
                 }
-                if tx || ty || self.plan.box_letters.get(ei).copied().unwrap_or(false) {
+                if tx || ty || letters {
                     continue;
                 }
                 // an end inside: cut back along the long side, then along the other if it still touches
@@ -714,7 +732,7 @@ impl<'a> Walker<'a> {
                 return unsure("a clip beside a line with a covered word");
             }
             if !lines.is_empty() && !super::planted("exact_underline") {
-                match self.map_ends(&mut b, &lines) {
+                match self.map_ends(&mut b, &lines, pi) {
                     None => continue,
                     // a path beside a changed line is always written anew: the same layout gives the same bytes
                     Some(_) => changed = true,
@@ -772,8 +790,11 @@ impl<'a> Walker<'a> {
     }
 
     /// The ends of a path that lie within an em of the end of a group or of a covered run move with it; an end inside a
-    /// covered run is cut back to the edge of the cover. None when nothing of the path is left.
-    fn map_ends(&self, b: &mut Rect, lines: &[usize]) -> Option<bool> {
+    /// covered run is cut back to the edge of the cover. An end that another path away from the line shares (the
+    /// border of a table cell, which the rows above and below have at the same place) belongs to the page and stays:
+    /// how near a covered text it comes follows from the covered text. A small difference between an end and the
+    /// letters it follows is the rounding of the program and goes. None when nothing of the path is left.
+    fn map_ends(&self, b: &mut Rect, lines: &[usize], me: usize) -> Option<bool> {
         let mut changed = false;
         for &i in lines {
             let l = &self.plan.lines[i];
@@ -783,18 +804,30 @@ impl<'a> Walker<'a> {
             let (lo, hi) = (a.min(z), a.max(z));
             let across = if ax == 0 { b[3] - b[1] } else { b[2] - b[0] };
             let reach = if hi - lo < 0.15 * l.em && across > 0.6 * l.em { 0.35 * l.em } else { l.em };
+            let fixed = |e: f64| -> bool {
+                !super::planted("no_fixed_ends")
+                    && self.paths.iter().enumerate().any(|(j, q)| {
+                        let (q0, q1) = super::layout::along_range(q, l.dx, l.dy);
+                        let (p0, p1) = super::layout::along_range(q, -l.dy, l.dx);
+                        j != me && (p1 < l.plo || p0 > l.phi) && ((q0 - e).abs() <= SHARED || (q1 - e).abs() <= SHARED)
+                    })
+            };
             let f = |e: f64, other: f64| -> f64 {
                 for r in &l.runs {
                     if e > r.0 + 1e-6 && e < r.1 - 1e-6 {
                         return if other <= r.0 + 1e-6 { r.2 } else { r.3 };
                     }
                 }
+                if fixed(e) {
+                    return e;
+                }
                 let cand = l.bounds.iter().cloned().chain(l.runs.iter().flat_map(|r| [(r.0, r.2), (r.1, r.3)]));
                 let mut best: Option<(f64, f64)> = None;
                 for (old, new) in cand {
                     let d = (e - old).abs();
                     if d <= reach && best.is_none_or(|x| d < x.0) {
-                        best = Some((d, new + (e - old)));
+                        let off = e - old;
+                        best = Some((d, new + if off.abs() < ROUNDING * l.em { 0.0 } else { off }));
                     }
                 }
                 best.map(|x| x.1).unwrap_or(e)
@@ -1060,7 +1093,7 @@ impl<'a> Walker<'a> {
                     let same_state = want.0 == em.0 && want.1 == em.1 && want.2 == em.2 && want.3 == em.3 && want.5 == em.5 && want.6 == em.6;
                     // a program rounds the place of every letter, so the small kerns between two kept letters depend on where the line
                     // had run before them, that is on the covered text: below eight thousandths of an em they are not kept
-                    let kn = kern.map(|k| if k.abs() < 8.0 { 0.0 } else { (k * 10.0).round() / 10.0 }).unwrap_or(0.0);
+                    let kn = kern.map(|k| if k.abs() < super::layout::KERN_KEEP * 1000.0 { 0.0 } else { (k * 10.0).round() / 10.0 }).unwrap_or(0.0);
                     if cont && same_state {
                         if kn != 0.0 {
                             if !buf.is_empty() {
