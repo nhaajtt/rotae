@@ -131,6 +131,8 @@ jobs:
         run: |
           brew install ffmpeg-full
           echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+      # Compress PDF on the Mac uses qpdf from Homebrew
+      - run: brew install qpdf
       - run: mac/scripts/fetch-pdfium.sh
       - run: swift build -c release
         working-directory: mac

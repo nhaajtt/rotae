@@ -837,7 +837,9 @@ fn outputs_mean_the_same_as_the_input() {
 #[test]
 fn the_face_finder_finds_the_face_in_a_free_portrait() {
     crate::testdir::need_add_on("ai", Some(super::ai::YUNET));
-    let portrait = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/portrait.jpg");
+    // from this file, not from the crate: the Mac engine builds it from mac/engine
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join(file!());
+    let portrait = here.ancestors().nth(4).unwrap().join("tests/fixtures/portrait.jpg");
     let img = image::open(&portrait).unwrap();
     let t = std::time::Instant::now();
     let found = super::ai::faces(&img).unwrap();
