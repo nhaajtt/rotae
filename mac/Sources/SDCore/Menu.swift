@@ -44,7 +44,8 @@ func convertItem(_ t: [String], _ e: String, _ label: String = "Convert") -> Men
 func levels(_ title: String, _ names: [String] = ["Light", "Med", "Strong"]) -> MenuItem {
     MenuItem("Compress", "arrow.down.right.and.arrow.up.left", sub: zip(names, ["low", "medium", "high"]).map { MenuItem($0, title: title, action: act("compress", ["level": .s($1)])) }, def: 1)
 }
-let clean = MenuItem("Clean", "eraser", title: "Removing metadata", action: act("strip_metadata"))
+// not called "Clean": that is the window of the Windows and Linux app, which the Mac app does not have
+let clean = MenuItem("Remove info", "eraser", title: "Removing metadata", action: act("strip_metadata"), id: "clean")
 func merge(_ t: String = "Merging") -> MenuItem { MenuItem("Merge", "plus.square.on.square", title: t, action: act("merge")) }
 func editor(_ label: String, _ sym: String, _ e: String, keywords: String = "") -> MenuItem { with(MenuItem(label, sym)) { $0.editor = e; $0.keywords = keywords } }
 let rotateItem = MenuItem("Rotate", "rotate.right", sub: [90, 180, 270].map { d in MenuItem("\(d)°", title: "Rotating \(d)°", action: act("rotate", ["deg": n(Double(d))])) })

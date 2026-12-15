@@ -112,7 +112,9 @@ removes it. No "unidentified developer" prompt: macOS only checks apps that a br
 Requires macOS 14 or later on Apple silicon. Rotae lives in the menu bar; in Finder, press on a
 file, hold Shift and drag onto the wheel. The Mac version is native (Swift, with the same Rust
 engine as Windows and Linux) and adds on-device AI (summaries, translation, hiding private
-details), accounting and document tools, and receiving files from a phone. Its source is in `mac/`.
+details), accounting and document tools, and receiving files from a phone. It does not have Clean (the window that
+lists what a file gives away, covers areas and checks the copy); "Remove info" there takes out metadata only. Its
+source is in `mac/`.
 
 ### Linux
 
