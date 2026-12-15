@@ -29,6 +29,15 @@ const MISSING: &str = "the AI add-on isn't installed yet: Settings › Add-ons";
 
 const NOT_ON_MAC: &str = "this needs the AI add-on, which Rotae for Mac does not have (it uses what macOS brings for faces and backgrounds)";
 
+/// What is said when a file of the add-on is not there.
+const fn absent() -> &'static str {
+    if cfg!(target_os = "macos") {
+        NOT_ON_MAC
+    } else {
+        MISSING
+    }
+}
+
 /// Whether the model library can be opened and is new enough. `ort` ends the program when it is not, so this is asked
 /// before `ort` sees the library.
 fn usable(dll: &Path) -> Result<()> {
@@ -61,7 +70,7 @@ fn runtime() -> Result<()> {
     static READY: Mutex<bool> = Mutex::new(false);
     let mut ready = READY.lock().unwrap_or_else(|e| e.into_inner());
     if !*ready {
-        let dll = addons::tool_path("ai").context(if cfg!(target_os = "macos") { NOT_ON_MAC } else { MISSING })?;
+        let dll = addons::tool_path("ai").context(absent())?;
         usable(&dll)?;
         ort::init_from(dll.to_string_lossy().to_string()).commit().map_err(|e| anyhow::anyhow!("the AI add-on couldn't start: {e}"))?;
         *ready = true;
@@ -73,7 +82,7 @@ pub(crate) fn session(cache: &'static OnceLock<Mutex<Session>>, model: &str) -> 
     if let Some(s) = cache.get() {
         return Ok(s);
     }
-    let path = addons::tool_file("ai", model).context(MISSING)?;
+    let path = addons::tool_file("ai", model).context(absent())?;
     runtime()?;
     let s = Session::builder()?.commit_from_file(path)?;
     Ok(cache.get_or_init(|| Mutex::new(s)))
