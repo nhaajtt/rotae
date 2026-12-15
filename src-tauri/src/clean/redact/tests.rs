@@ -5,6 +5,7 @@ use super::NO_VERIFY;
 use super::*;
 use crate::testdir::TestDir;
 use lopdf::dictionary;
+use std::collections::BTreeMap;
 
 pub(super) const W: f64 = 612.0;
 pub(super) const H: f64 = 792.0;
@@ -606,6 +607,21 @@ fn codes_in_their_old_order_and_the_box_of_the_maker_are_seen_on_real_pages() {
     for fault in ["old_order", "keep_box"] {
         FAULT.with(|f| f.set(fault));
         let bad = real_bad(&root, "ty/");
+        FAULT.with(|f| f.set(""));
+        assert!(bad.iter().any(|b| b.contains(": equal ")), "planted fault {fault}: every copy still equal: {bad:?}");
+    }
+}
+
+/// TeX writes the gaps between letters as whole numbers and moves from word to word by steps that were rounded, and
+/// gives the gap after a full stop more than any other: each of these says something of the length of a covered name
+/// when it is taken as it is.
+#[test]
+fn rounded_steps_and_the_gap_after_a_stop_are_seen_on_real_tex_pages() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real-tex");
+    assert_eq!(real_bad(&root, ""), Vec::<String>::new());
+    for fault in ["fine_places", "no_stop_glue", "fine_kerns"] {
+        FAULT.with(|f| f.set(fault));
+        let bad = real_bad(&root, "");
         FAULT.with(|f| f.set(""));
         assert!(bad.iter().any(|b| b.contains(": equal ")), "planted fault {fault}: every copy still equal: {bad:?}");
     }

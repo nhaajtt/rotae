@@ -164,6 +164,8 @@ pub(super) struct Gl {
     pub blank: bool,
     /// How many letters a reader finds for it (two for a ligature such as "fi").
     pub letters: usize,
+    /// A mark after which a program may set a wider space.
+    pub stop: bool,
     pub st: Ts,
     /// The transformation of the page that stood when the letter was drawn.
     pub ctm: Mat,
@@ -201,6 +203,17 @@ fn count<T>(a: &[T], k: usize) -> Result<(), Unsure> {
 fn nums(op: &Operation, k: usize) -> Result<Vec<f64>, Unsure> {
     count(&op.operands, k)?;
     op.operands.iter().map(|o| num(o).filter(|v| v.is_finite()).ok_or_else(|| Unsure("an instruction with a value of the wrong kind".into()))).collect()
+}
+
+/// The grid on which the places of changed lines are written, in points of the page: a program that moves from the end
+/// of one line to the next one (TeX) rounds every move, so the place of a line after the covered text still says
+/// something about its width. The grid is far wider than such a rounding and far finer than an eye can see.
+const GRID: f64 = 0.02;
+
+/// A place (in units of which `scale` make a point of the page) on that grid.
+pub(super) fn on_grid(v: f64, scale: f64) -> Object {
+    let g = if super::planted("fine_places") { 1e-4 } else { GRID / if scale > 1e-9 { scale } else { 1.0 } };
+    r4((v / g).round() * g)
 }
 
 /// A place written to a ten-thousandth of a point: the same layout always gives the same bytes.
@@ -1109,11 +1122,13 @@ impl<'a> Walker<'a> {
                         if !cont {
                             let mut m = g.tm;
                             if o.moved {
-                                // a place is written to a ten-thousandth of a point, so that the same layout always gives the same bytes
-                                m[4] = ((m[4] + o.shift * m[0]) * 1e4).round() / 1e4;
-                                m[5] = ((m[5] + o.shift * m[1]) * 1e4).round() / 1e4;
+                                m[4] += o.shift * m[0];
+                                m[5] += o.shift * m[1];
                             }
-                            out.push(Operation::new("Tm", m.iter().map(|v| Object::Real(*v)).collect()));
+                            let scale = (gs.ctm[0] * gs.ctm[3] - gs.ctm[1] * gs.ctm[2]).abs().sqrt();
+                            let mut place: Vec<Object> = m[..4].iter().map(|v| Object::Real(*v)).collect();
+                            place.extend([on_grid(m[4], scale), on_grid(m[5], scale)]);
+                            out.push(Operation::new("Tm", place));
                         } else if kn != 0.0 {
                             arr.push(number(kn));
                         }
@@ -1220,6 +1235,7 @@ impl<'a> Walker<'a> {
                                     let space = !two && code == 32;
                                     let blank = self.font(res, &name).map_or(code == 32, |f| f.is_blank(code));
                                     let letters = self.font(res, &name).map_or(1, |f| f.letters(code));
+                                    let stop = self.font(res, &name).is_some_and(|f| f.is_stop(code));
                                     let mut adv = w + 1000.0 * gs.tc / gs.fs;
                                     if space {
                                         adv += 1000.0 * gs.tw / gs.fs;
@@ -1262,6 +1278,7 @@ impl<'a> Walker<'a> {
                                         space,
                                         blank,
                                         letters,
+                                        stop,
                                         st,
                                         ctm: gs.ctm,
                                         ab,
@@ -1290,6 +1307,22 @@ impl<'a> Walker<'a> {
     }
 }
 
+/// Takes out the marks that tie text to the structure of the document, which is not in the copy: they are numbered in
+/// the order of the text and may hold it in words (`ActualText`). Marks of layers that can be switched stay.
+pub fn drop_marks(ops: &mut Vec<Operation>) {
+    let mut stack: Vec<bool> = Vec::new();
+    ops.retain(|op| match op.operator.as_str() {
+        "BDC" | "BMC" => {
+            let layer = op.operands.first().and_then(|o| o.as_name().ok()) == Some(b"OC");
+            stack.push(layer);
+            layer
+        }
+        "EMC" => stack.pop().unwrap_or(true),
+        "MP" | "DP" => false,
+        _ => true,
+    });
+}
+
 /// Decodes all content streams of a page into instructions.
 pub fn decode(doc: &Document, page: lopdf::ObjectId) -> Result<Vec<Operation>, Unsure> {
     let mut all = Vec::new();
@@ -1304,14 +1337,7 @@ pub fn decode(doc: &Document, page: lopdf::ObjectId) -> Result<Vec<Operation>, U
         }
     }
     match Content::decode(&all) {
-        Ok(mut c) => {
-            if super::planted("stop_half") {
-                // a reader that stops half way and says nothing
-                let n = c.operations.len() / 2;
-                c.operations.truncate(n);
-            }
-            Ok(c.operations)
-        }
+        Ok(c) => Ok(c.operations),
         Err(_) => unsure("page instructions that cannot be read"),
     }
 }
@@ -1337,7 +1363,7 @@ fn holds(outer: &Rect, inner: &Rect, tol: f64) -> bool {
 /// behind is such a scope: a text object that lost all its letters still stands where the covered text began (a
 /// centred name), and a clip that a program wrote only because a covered word was too wide for its cell. The marks of
 /// the structure inside stay. Inside a text object a scope that moves the text is kept (the text matrix is not put back).
-fn idle_scopes(ops: Vec<Operation>) -> Vec<Operation> {
+pub fn idle_scopes(ops: Vec<Operation>) -> Vec<Operation> {
     const NEUTRAL: [&str; 5] = ["BDC", "EMC", "BMC", "DP", "MP"];
     const PATH: [&str; 9] = ["re", "m", "l", "c", "v", "y", "h", "W", "W*"];
     // what sets state only; anything else (showing text, painting, pictures, shadings, unknown operators) is busy

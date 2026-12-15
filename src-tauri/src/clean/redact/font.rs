@@ -27,6 +27,8 @@ pub struct Font {
     has_unicode: bool,
     /// Codes that the table to Unicode maps to more than one letter (a ligature such as "fi"), and how many.
     many: BTreeMap<u32, usize>,
+    /// The codes of the marks after which a program may set a wider space (a full stop, a comma, a closing quote).
+    stops: Codes,
 }
 
 fn num(o: &Object) -> Option<f64> {
@@ -82,13 +84,22 @@ impl Font {
     pub fn load(doc: &Document, f: &Dictionary) -> Option<Font> {
         let mut font = Self::load_widths(doc, f)?;
         font.has_unicode = matches!(get(doc, f, b"ToUnicode"), Some(Object::Stream(_)));
-        (font.blank, font.spaces, font.many) = blank_codes(doc, f);
+        (font.blank, font.spaces, font.many, font.stops) = blank_codes(doc, f);
         Some(font)
     }
 
     /// How many letters a reader finds for one code (a ligature gives two or three).
     pub fn letters(&self, code: u32) -> usize {
         self.many.get(&code).copied().unwrap_or(1)
+    }
+
+    /// Whether the code is a mark that ends a sentence or a part of it, or closes after one.
+    pub fn is_stop(&self, code: u32) -> bool {
+        if self.has_unicode {
+            self.stops.contains(&code)
+        } else {
+            !self.two_byte && is_stop(code)
+        }
     }
 
     pub fn is_blank(&self, code: u32) -> bool {
@@ -115,6 +126,7 @@ impl Font {
             spaces: Default::default(),
             has_unicode: false,
             many: BTreeMap::new(),
+            stops: Codes::new(),
         };
         let set_asc = |font: &mut Font, d: Option<&Dictionary>| {
             if let Some(d) = d {
@@ -233,10 +245,10 @@ type Codes = std::collections::BTreeSet<u32>;
 
 /// The codes that the table to Unicode of a font maps to a space, those of them that map to U+0020, and those that
 /// it maps to more than one letter (with how many letters other than spaces).
-fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, usize>) {
-    let (mut out, mut sp, mut many) = (Codes::new(), Codes::new(), BTreeMap::new());
-    let Some(Object::Stream(st)) = get(doc, f, b"ToUnicode") else { return (out, sp, many) };
-    let Ok(bytes) = st.decompressed_content_with_limit(4 << 20) else { return (out, sp, many) };
+fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, usize>, Codes) {
+    let (mut out, mut sp, mut many, mut stops) = (Codes::new(), Codes::new(), BTreeMap::new(), Codes::new());
+    let Some(Object::Stream(st)) = get(doc, f, b"ToUnicode") else { return (out, sp, many, stops) };
+    let Ok(bytes) = st.decompressed_content_with_limit(4 << 20) else { return (out, sp, many, stops) };
     let text = String::from_utf8_lossy(&bytes);
     let hex = |t: &str| t.strip_prefix('<').and_then(|t| t.strip_suffix('>')).and_then(|h| u32::from_str_radix(h, 16).ok());
     let toks: Vec<&str> = text.split_whitespace().collect();
@@ -258,6 +270,9 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, u
                         if u == 0x20 {
                             sp.insert(c);
                         }
+                        if is_stop(u) {
+                            stops.insert(c);
+                        }
                     }
                     i += 2;
                 }
@@ -274,6 +289,9 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, u
                                 if u + k == 0x20 {
                                     sp.insert(lo + k);
                                 }
+                                if is_stop(u + k) {
+                                    stops.insert(lo + k);
+                                }
                             }
                         }
                     }
@@ -283,7 +301,11 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, u
             _ => i += 1,
         }
     }
-    (out, sp, many)
+    (out, sp, many, stops)
+}
+
+fn is_stop(u: u32) -> bool {
+    char::from_u32(u).is_some_and(|c| ".,:;!?)]'\"\u{2019}\u{201D}\u{2026}".contains(c))
 }
 
 /// The letters other than spaces in a destination of a table to Unicode (`<00660069>` is two), when it is longer than

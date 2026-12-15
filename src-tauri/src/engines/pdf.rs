@@ -5,12 +5,18 @@ use image::{DynamicImage, Rgba};
 use pdfium_render::prelude::*;
 use std::{
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
 };
 
 static PDFIUM: OnceLock<Pdfium> = OnceLock::new();
 
 pub fn pdfium() -> Result<&'static Pdfium> {
+    if let Some(p) = PDFIUM.get() {
+        return Ok(p);
+    }
+    // the library can be started only once: of two threads that ask first at the same time, one waits
+    static START: Mutex<()> = Mutex::new(());
+    let _one = START.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = PDFIUM.get() {
         return Ok(p);
     }

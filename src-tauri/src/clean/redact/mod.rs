@@ -12,17 +12,21 @@ mod attack;
 mod cff;
 mod content;
 mod font;
+mod fontall;
 mod fontcut;
 mod layout;
+mod lists;
+mod settle;
 mod std14;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wordlike;
 
 use anyhow::{anyhow, bail, Result};
 use content::{Mat, Rect, Walker, ID};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use serde::Serialize;
-use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Boxes on one page (0-based), each [left, top, width, height] as fractions of the page as it is shown.
@@ -216,7 +220,7 @@ fn every_page_has_own(doc: &Document, node: ObjectId) -> bool {
     }
 }
 
-const MAX_PASSES: usize = 4;
+const MAX_PASSES: usize = 8;
 /// Pictures of pages are drawn at this many dots per inch.
 const PAGE_DPI: f32 = 200.0;
 
@@ -356,7 +360,14 @@ struct Cut {
 fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole_mode: bool) -> Result<Cut, String> {
     annots_clear(doc, pid, boxes)?;
     let (mut new_ops, stats, open, covers, empty_boxes, bands, fonts, fonts_inline, soft) = {
-        let ops = content::decode(doc, pid).map_err(|e| e.0)?;
+        let mut ops = content::decode(doc, pid).map_err(|e| e.0)?;
+        if planted("stop_half") {
+            // a reader that stops half way and says nothing
+            ops.truncate(ops.len() / 2);
+        }
+        if !planted("keep_marked") {
+            content::drop_marks(&mut ops);
+        }
         let res = match doc.get_page_resources(pid) {
             Ok((Some(r), _)) => r.clone(),
             Ok((None, ids)) => ids.first().and_then(|i| doc.get_dictionary(*i).ok()).cloned().unwrap_or_else(empty),
@@ -373,6 +384,11 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
         (new_ops, w.stats, w.open_q, covers, empty_boxes, bands, w.covered_fonts.clone(), w.covered_inline, soft)
     };
     use lopdf::content::Operation as Op;
+    if !planted("idle_settings") {
+        // what was set for a covered text only, or set again for every piece of it, goes
+        let res = lists::page_lists(doc, pid);
+        new_ops = settle::settle(doc, new_ops, &res).map(content::idle_scopes).ok_or("instructions that do not go together")?;
+    }
     // the page's own transformation (a `cm` before any `q`, as Chrome writes it) must not reach the covers: all of it sits in one `q`
     new_ops.insert(0, Op::new("q", vec![]));
     for _ in 0..=open {
@@ -387,9 +403,9 @@ fn cut_page(doc: &mut Document, pid: ObjectId, boxes: &[Rect], page: Rect, whole
             new_ops.push(Op::new("f", vec![]));
         }
         for c in &covers {
-            new_ops.push(Op::new("m", vec![content::r4(c[0].0), content::r4(c[0].1)]));
+            new_ops.push(Op::new("m", vec![content::on_grid(c[0].0, 1.0), content::on_grid(c[0].1, 1.0)]));
             for p in &c[1..] {
-                new_ops.push(Op::new("l", vec![content::r4(p.0), content::r4(p.1)]));
+                new_ops.push(Op::new("l", vec![content::on_grid(p.0, 1.0), content::on_grid(p.1, 1.0)]));
             }
             new_ops.push(Op::new("h", vec![]));
             new_ops.push(Op::new("f", vec![]));
@@ -494,12 +510,37 @@ fn text_left(copy: &[u8], index: usize, boxes: &[Rect], bands: &[Rect]) -> Resul
     Ok(false)
 }
 
+/// The pages of the copy that do not look or read like those of the original, apart from those to pass over.
+fn changed_pages(d: &[u8], copy: &[u8], pass: impl Fn(usize) -> bool) -> Result<Vec<(usize, &'static str)>> {
+    let pdfium = crate::engines::pdf::pdfium()?;
+    let (a, b) = (pdfium.load_pdf_from_byte_slice(d, None).map_err(|e| anyhow!("{e}"))?, pdfium.load_pdf_from_byte_slice(copy, None).map_err(|e| anyhow!("{e}"))?);
+    let mut out = Vec::new();
+    for (i, (pa, pb)) in a.pages().iter().zip(b.pages().iter()).enumerate() {
+        if pass(i) {
+            continue;
+        }
+        // signs that a font has no letter for may be named in another way: letters and digits are compared
+        let read = |p: &pdfium_render::prelude::PdfPage| -> Result<Vec<char>> {
+            Ok(p.text().map_err(|e| anyhow!("{e}"))?.chars().iter().filter_map(|c| c.unicode_char()).filter(|c| c.is_ascii_alphanumeric()).collect())
+        };
+        if !same_outside(&grey(&pa)?, &grey(&pb)?, &[]) {
+            out.push((i, "the page did not look the same after its fonts were cut"));
+        } else if read(&pa)? != read(&pb)? {
+            out.push((i, "the page did not read the same after its fonts were cut"));
+        }
+    }
+    Ok(out)
+}
+
 /// The page drawn in grey at about 100 dots per inch.
 fn render_grey(bytes: &[u8], index: usize) -> Result<(u32, u32, Vec<u8>)> {
-    use pdfium_render::prelude::*;
     let doc = crate::engines::pdf::pdfium()?.load_pdf_from_byte_slice(bytes, None).map_err(|e| anyhow!("can't open PDF: {e}"))?;
     let page = doc.pages().get(index as i32).map_err(|e| anyhow!("page missing: {e}"))?;
-    let bmp = page.render_with_config(&PdfRenderConfig::new().scale_page_by_factor(100.0 / 72.0).set_maximum_width(4000).set_maximum_height(4000))?;
+    grey(&page)
+}
+
+fn grey(page: &pdfium_render::prelude::PdfPage) -> Result<(u32, u32, Vec<u8>)> {
+    let bmp = page.render_with_config(&pdfium_render::prelude::PdfRenderConfig::new().scale_page_by_factor(100.0 / 72.0).set_maximum_width(4000).set_maximum_height(4000))?;
     let g = bmp.as_image()?.to_luma8();
     Ok((g.width(), g.height(), g.into_raw()))
 }
@@ -561,6 +602,8 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
         bail!("this PDF has parts that Clean cannot read (its index of objects is incomplete)");
     }
     unshare_pages(&mut base)?;
+    // every page gets lists of its own; a page that cannot be read is found again below
+    lists::tidy(&mut base);
     let pages = base.get_pages();
     let banded: Vec<Request> = req
         .iter()
@@ -579,12 +622,16 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
     let req = &banded[..];
     let mut forced: std::collections::BTreeMap<usize, String> = Default::default();
     let mut soft_pages: std::collections::BTreeSet<usize> = Default::default();
+    // pages without a box that have to become pictures too
+    let mut extra: std::collections::BTreeMap<usize, String> = Default::default();
+    let asked: std::collections::BTreeSet<usize> = req.iter().filter(|r| !r.rects.is_empty()).map(|r| r.page).collect();
     let mut looks: std::collections::BTreeMap<usize, (u32, u32, Vec<u8>)> = Default::default();
     for _ in 0..MAX_PASSES {
         let mut doc = base.clone();
         let mut done: Vec<PageOutcome> = Vec::new();
         let mut user_boxes: Vec<Checked> = Vec::new();
-        let mut covered: BTreeMap<usize, (std::collections::BTreeSet<ObjectId>, bool)> = BTreeMap::new();
+        // the fonts that hold something of the covered text
+        let mut touched: std::collections::BTreeSet<ObjectId> = Default::default();
         for r in req.iter().filter(|r| !r.rects.is_empty()) {
             let Some(&pid) = pages.get(&(r.page as u32 + 1)) else { bail!("the page {} is not in the file", r.page + 1) };
             let geo = visible_box(&doc, pid).zip(rotation(&doc, pid));
@@ -604,6 +651,7 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
                     // the layout worked, something else did not: the picture is of the NEW page, after the layout and with
                     // the letters gone, so nothing of the true width of a covered text is in it
                     let why = c.soft.clone().unwrap_or_default();
+                    touched.extend(&c.fonts);
                     let mut bytes = Vec::new();
                     doc.clone().save_to(&mut bytes).map_err(|e| anyhow!("the page could not be drawn: {e}"))?;
                     to_picture(&mut doc, pid, &bytes, r.page, &[])?;
@@ -616,7 +664,7 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
                     let (vis, rot) = geo.unwrap_or(([0.0, 0.0, W_DEFAULT, H_DEFAULT], 0));
                     let mut fr = r.rects.clone();
                     fr.extend(c.bands.iter().map(|b| from_user(&vis, rot, b)));
-                    covered.insert(r.page, (c.fonts.clone(), c.fonts_inline));
+                    touched.extend(&c.fonts);
                     done.push(PageOutcome {
                         page: r.page + 1,
                         kind: Kind::Text { letters: c.letters, hidden_letters: c.hidden, lines_covered_whole: c.why_whole.len(), why_whole: c.why_whole },
@@ -633,40 +681,33 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
                         }
                         None => (r.rects.clone(), ""),
                     };
+                    touched.extend(lists::fonts_of(&base, pid));
                     to_picture(&mut doc, pid, d, r.page, &rects)?;
                     done.push(PageOutcome { page: r.page + 1, kind: Kind::Picture { reason: format!("{reason}{said}") } });
                 }
             }
         }
-        // every font that a covered letter used is cut down to what the document still shows
-        if !covered.is_empty() {
-            let usage = fontcut::usage(&doc);
-            let all: std::collections::BTreeSet<ObjectId> = covered.values().flat_map(|c| c.0.iter().copied()).collect();
-            let mut bad: BTreeMap<ObjectId, String> = BTreeMap::new();
-            for (n, f) in all.iter().enumerate() {
-                match fontcut::cut(&mut doc, *f, &usage) {
-                    Ok(()) => fontcut::fixed_tag(&mut doc, *f, n),
-                    Err(why) => {
-                        bad.insert(*f, why);
-                    }
-                }
-            }
-            let mut trouble = false;
-            for (page, (fonts, inline)) in &covered {
-                let why = if *inline { Some("a font that is not a separate object of the file".to_string()) } else { fonts.iter().find_map(|f| bad.get(f).cloned()) };
-                if let Some(why) = why {
-                    forced.insert(*page, format!("a font that cannot be cut down to the letters still shown ({why})"));
-                    soft_pages.insert(*page);
-                    trouble = true;
-                }
-            }
-            if trouble {
-                continue;
-            }
+        for (page, why) in &extra {
+            let Some(&pid) = pages.get(&(*page as u32 + 1)) else { continue };
+            to_picture(&mut doc, pid, d, *page, &[])?;
+            done.push(PageOutcome { page: page + 1, kind: Kind::Picture { reason: format!("{why}; there is no box on this page") } });
         }
         let removed = finish_file(&mut doc);
-        doc.prune_objects();
-        doc.renumber_objects();
+        // the fonts are cut down to what the document still shows
+        let pictures = fontall::cut_all(&mut doc, &touched);
+        if !pictures.is_empty() {
+            for (no, why) in pictures {
+                let why = format!("a font that cannot be cut down to the letters still shown ({why})");
+                if asked.contains(&(no - 1)) {
+                    forced.entry(no - 1).or_insert(why);
+                    soft_pages.insert(no - 1);
+                } else {
+                    extra.entry(no - 1).or_insert(why);
+                }
+            }
+            continue;
+        }
+        lists::canonical(&mut doc);
         let mut out = Vec::new();
         doc.save_to(&mut out).map_err(|e| anyhow!("the copy could not be written: {e}"))?;
         // the check that runs every time: the copy is opened again and the text under each box is read
@@ -698,7 +739,21 @@ pub fn redact(d: &[u8], req: &[Request]) -> Result<Outcome> {
                 }
             }
         }
+        #[cfg(test)]
+        let compare = !NO_COMPARE.with(|v| v.get());
+        #[cfg(not(test))]
+        let compare = true;
+        if !again && compare {
+            // the pages without a box must look and read as before
+            let changed =
+                changed_pages(d, &out, |p| asked.contains(&p) || extra.contains_key(&p)).map_err(|e| anyhow!("the copy could not be checked, so none was written: {e}"))?;
+            for (page, why) in changed {
+                extra.insert(page, why.into());
+                again = true;
+            }
+        }
         if !again {
+            done.sort_by_key(|p| p.page);
             return Ok(Outcome { pdf: out, pages: done, removed });
         }
     }

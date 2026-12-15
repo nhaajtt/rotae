@@ -1,174 +1,17 @@
 //! Fonts after the cut. An embedded font may hold the outline of a letter that only the covered text used, and its
 //! list of widths, its table to Unicode and its sets of used letters name that letter too. After the redaction every
-//! font that a covered letter used is cut down to the codes that some text of the document still shows.
+//! font of the document is cut down to the codes that some text of it still shows.
 //!
-//! What can be cut: a composite font with two-byte codes and TrueType or CFF outlines (word processors, print
-//! drivers, Typst, LuaTeX), a simple TrueType font whose codes are glyph numbers (LibreOffice), and fonts that are not
-//! embedded (only their lists are cut). Everything else that a covered letter used (Type 1, simple fonts with a CFF
-//! program or an encoding of their own, Type 3, fonts that something other than the pages' own resources uses, fonts
-//! shown inside a form) cannot be cut: the pages that used it become pictures.
+//! What can be cut: composite fonts with two-byte codes and simple fonts, both with TrueType or CFF outlines (word
+//! processors, print drivers, browsers, Typst, TeX with OpenType fonts), and fonts that are not embedded (only their
+//! lists are cut). A font with a Type 1 program, a Type 3 font, or a font that something other than the lists of the
+//! pages uses cannot be cut: when it holds something of the covered text, every page that shows it becomes a picture.
 
-use super::content::{decode, num};
-use lopdf::content::{Content, Operation};
+use super::content::num;
+use super::fontall::{cut_simple, name_of, Recode, Usage};
+use super::lists::dict_of;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// What the text of a document still shows.
-#[derive(Default)]
-pub struct Usage {
-    /// The codes shown with each font object, over every page, form and annotation appearance.
-    pub codes: BTreeMap<ObjectId, BTreeSet<u32>>,
-    /// The codes of each font in the order in which they first appear (pages in order, text in order).
-    pub order: BTreeMap<ObjectId, Vec<u32>>,
-    /// Fonts that text inside a form or an annotation appearance uses.
-    pub in_form: BTreeSet<ObjectId>,
-    /// In how many different lists of fonts (of pages and forms that were read) each font object stands.
-    homes: BTreeMap<ObjectId, usize>,
-    seen: BTreeSet<usize>,
-    forms: BTreeSet<ObjectId>,
-    /// Something could not be read: no font can be cut.
-    pub unknown: bool,
-}
-
-fn name_of(o: &Object) -> &[u8] {
-    o.as_name().unwrap_or(b"")
-}
-
-fn dict_of<'a>(doc: &'a Document, o: &'a Object) -> Option<&'a Dictionary> {
-    doc.dereference(o).ok().and_then(|(_, o)| o.as_dict().ok())
-}
-
-impl Usage {
-    fn font_list(&mut self, doc: &Document, res: Option<&Dictionary>) {
-        let Some(fd) = res.and_then(|r| r.get(b"Font").ok()).and_then(|o| dict_of(doc, o)) else { return };
-        if !self.seen.insert(fd as *const Dictionary as usize) {
-            return;
-        }
-        for (_, v) in fd.iter() {
-            if let Object::Reference(id) = v {
-                *self.homes.entry(*id).or_insert(0) += 1;
-            }
-        }
-    }
-
-    fn ops(&mut self, doc: &Document, ops: &[Operation], res: Option<&Dictionary>, depth: usize) {
-        self.font_list(doc, res);
-        let mut stack: Vec<Option<ObjectId>> = vec![None];
-        for op in ops {
-            match op.operator.as_str() {
-                "q" => stack.push(*stack.last().unwrap_or(&None)),
-                "Q" => {
-                    if stack.len() > 1 {
-                        stack.pop();
-                    }
-                }
-                "Tf" => {
-                    let id = op.operands.first().and_then(|n| res.and_then(|r| r.get(b"Font").ok()).and_then(|o| dict_of(doc, o)).and_then(|fd| fd.get(name_of(n)).ok()));
-                    if let Some(s) = stack.last_mut() {
-                        *s = match id {
-                            Some(Object::Reference(r)) => Some(*r),
-                            _ => None,
-                        };
-                    }
-                }
-                "Tj" | "TJ" | "'" | "\"" => {
-                    let Some(Some(f)) = stack.last().copied() else { continue };
-                    let two = doc.get_dictionary(f).ok().and_then(|d| d.get(b"Subtype").ok()).map(|o| name_of(o) == b"Type0").unwrap_or(false);
-                    let mut strings: Vec<&[u8]> = Vec::new();
-                    for o in &op.operands {
-                        match o {
-                            Object::String(s, _) => strings.push(s),
-                            Object::Array(a) => strings.extend(a.iter().filter_map(|x| if let Object::String(s, _) = x { Some(s.as_slice()) } else { None })),
-                            _ => {}
-                        }
-                    }
-                    if depth > 0 {
-                        self.in_form.insert(f);
-                    }
-                    let set = self.codes.entry(f).or_default();
-                    let order = self.order.entry(f).or_default();
-                    for s in strings {
-                        let list: Vec<u32> =
-                            if two { s.chunks(2).map(|c| c.iter().fold(0u32, |a, b| (a << 8) | *b as u32)).collect() } else { s.iter().map(|b| *b as u32).collect() };
-                        for c in list {
-                            if set.insert(c) {
-                                order.push(c);
-                            }
-                        }
-                    }
-                }
-                "Do" => {
-                    let x = op.operands.first().and_then(|n| res.and_then(|r| r.get(b"XObject").ok()).and_then(|o| dict_of(doc, o)).and_then(|d| d.get(name_of(n)).ok()));
-                    if let Some(o) = x {
-                        let id = if let Object::Reference(r) = o { Some(*r) } else { None };
-                        if let Ok((_, Object::Stream(s))) = doc.dereference(o) {
-                            self.form(doc, s, id, res, depth);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn form(&mut self, doc: &Document, s: &Stream, id: Option<ObjectId>, parent: Option<&Dictionary>, depth: usize) {
-        if s.dict.get(b"Subtype").ok().map(name_of) != Some(b"Form") {
-            return;
-        }
-        if depth > 8 || id.is_some_and(|i| !self.forms.insert(i)) {
-            if depth > 8 {
-                self.unknown = true;
-            }
-            return;
-        }
-        let Ok(bytes) = s.decompressed_content_with_limit(64 << 20) else {
-            self.unknown = true;
-            return;
-        };
-        let Ok(c) = Content::decode(&bytes) else {
-            self.unknown = true;
-            return;
-        };
-        let res = s.dict.get(b"Resources").ok().and_then(|o| dict_of(doc, o)).or(parent);
-        self.ops(doc, &c.operations, res, depth + 1);
-    }
-}
-
-/// Reads every page, form and annotation appearance of the document.
-pub fn usage(doc: &Document) -> Usage {
-    let mut u = Usage::default();
-    for (_, pid) in doc.get_pages() {
-        let ops = match decode(doc, pid) {
-            Ok(o) => o,
-            Err(_) => {
-                u.unknown = true;
-                continue;
-            }
-        };
-        let res = match doc.get_page_resources(pid) {
-            Ok((Some(r), _)) => Some(r),
-            Ok((None, ids)) => ids.first().and_then(|i| doc.get_dictionary(*i).ok()),
-            Err(_) => None,
-        };
-        u.ops(doc, &ops, res, 0);
-        let annots = doc.get_dictionary(pid).ok().and_then(|p| p.get(b"Annots").ok()).and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| o.as_array().ok());
-        for a in annots.into_iter().flatten() {
-            let Some(ad) = dict_of(doc, a) else { continue };
-            let Some(n) = ad.get(b"AP").ok().and_then(|o| dict_of(doc, o)).and_then(|ap| ap.get(b"N").ok()) else { continue };
-            let list: Vec<&Object> = match doc.dereference(n) {
-                Ok((_, Object::Dictionary(d))) => d.iter().map(|(_, v)| v).collect(),
-                _ => vec![n],
-            };
-            for o in list {
-                let id = if let Object::Reference(r) = o { Some(*r) } else { None };
-                if let Ok((_, Object::Stream(s))) = doc.dereference(o) {
-                    u.form(doc, s, id, None, 0);
-                }
-            }
-        }
-    }
-    u
-}
 
 fn count_refs(o: &Object, id: ObjectId) -> usize {
     match o {
@@ -180,7 +23,7 @@ fn count_refs(o: &Object, id: ObjectId) -> usize {
     }
 }
 
-fn be16(b: &[u8], at: usize) -> Option<u16> {
+pub(super) fn be16(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?))
 }
 
@@ -237,11 +80,10 @@ pub(super) fn sfnt_table<'a>(data: &'a [u8], tag: &[u8; 4]) -> Option<&'a [u8]> 
 
 /// A TrueType font cut down to the glyphs in `keep` (and what they are made of): the other outlines and advances
 /// are empty. Without `renumber` the glyph numbers stay and the font ends at the last glyph that stays; with it the
-/// glyphs of `renumber` (old numbers) become 1, 2, 3 in that order and the parts of composite glyphs follow; for a
-/// `simple` font a table maps every code to the glyph of the same number (its codes are glyph numbers).
+/// glyphs of `renumber` (old numbers) become 1, 2, 3 in that order and the parts of composite glyphs follow.
 /// Every number that the program holds about the whole set of its glyphs is counted again over the glyphs that
 /// stay. The tables that name letters (post, name, OS/2) are left out.
-pub fn cut_sfnt(data: &[u8], keep: &BTreeSet<u16>, renumber: Option<&[u16]>, simple: bool) -> Result<Vec<u8>, String> {
+pub fn cut_sfnt(data: &[u8], keep: &BTreeSet<u16>, renumber: Option<&[u16]>) -> Result<Vec<u8>, String> {
     let bad = || "a font program that cannot be read".to_string();
     match data.get(..4) {
         Some([0, 1, 0, 0]) | Some(b"true") => {}
@@ -305,9 +147,6 @@ pub fn cut_sfnt(data: &[u8], keep: &BTreeSet<u16>, renumber: Option<&[u16]>, sim
                     }
                 }
                 i += 1;
-            }
-            if simple && slots.len() > 256 {
-                return Err("more letters than a simple font can number".into());
             }
         }
     }
@@ -445,12 +284,6 @@ pub fn cut_sfnt(data: &[u8], keep: &BTreeSet<u16>, renumber: Option<&[u16]>, sim
     }
     let mut out_tables: Vec<([u8; 4], Vec<u8>)> =
         vec![(*b"glyf", new_glyf), (*b"head", new_head), (*b"hhea", new_hhea), (*b"hmtx", new_hmtx), (*b"loca", new_loca), (*b"maxp", new_maxp)];
-    if simple && renumber.is_some() {
-        // codes are glyph numbers: the table of the font maps each code of the simple font to the glyph of that number
-        let mut cmap = vec![0u8, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 12, 0, 0, 1, 6, 0, 0];
-        cmap.extend((0..256usize).map(|c| if c < g_end { c as u8 } else { 0 }));
-        out_tables.push((*b"cmap", cmap));
-    }
     for t in [b"cvt ", b"fpgm", b"prep"] {
         if let Some(d) = tables.get(t) {
             out_tables.push((*t, d.to_vec()));
@@ -488,14 +321,14 @@ pub fn cut_sfnt(data: &[u8], keep: &BTreeSet<u16>, renumber: Option<&[u16]>, sim
     Ok(out)
 }
 
-fn plain(doc: &Document, id: ObjectId) -> Result<Vec<u8>, String> {
+pub(super) fn plain(doc: &Document, id: ObjectId) -> Result<Vec<u8>, String> {
     match doc.get_object(id) {
         Ok(Object::Stream(s)) => s.decompressed_content_with_limit(64 << 20).map_err(|_| "a stream of the font that cannot be unpacked".to_string()),
         _ => Err("a stream of the font that cannot be read".into()),
     }
 }
 
-fn put_stream(doc: &mut Document, id: ObjectId, bytes: Vec<u8>, len1: Option<usize>) -> Result<(), String> {
+pub(super) fn put_stream(doc: &mut Document, id: ObjectId, bytes: Vec<u8>, len1: Option<usize>) -> Result<(), String> {
     let Ok(Object::Stream(s)) = doc.get_object_mut(id) else { return Err("a stream of the font that cannot be changed".into()) };
     s.dict.remove(b"Filter");
     s.dict.remove(b"DecodeParms");
@@ -507,7 +340,7 @@ fn put_stream(doc: &mut Document, id: ObjectId, bytes: Vec<u8>, len1: Option<usi
     Ok(())
 }
 
-fn reference(d: &Dictionary, k: &[u8]) -> Option<ObjectId> {
+pub(super) fn reference(d: &Dictionary, k: &[u8]) -> Option<ObjectId> {
     match d.get(k).ok() {
         Some(Object::Reference(r)) => Some(*r),
         _ => None,
@@ -554,7 +387,7 @@ pub(super) fn parse_to_unicode(text: &str) -> Result<(BTreeMap<u32, String>, usi
     Ok((map, digits))
 }
 
-fn write_to_unicode(map: &BTreeMap<u32, String>, digits: usize) -> String {
+pub(super) fn write_to_unicode(map: &BTreeMap<u32, String>, digits: usize) -> String {
     let mut out = String::from("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n");
     out += &format!("1 begincodespacerange\n<{}> <{}>\nendcodespacerange\n", "0".repeat(digits), "F".repeat(digits));
     let kept: Vec<(&u32, &String)> = map.iter().collect();
@@ -573,146 +406,6 @@ fn cut_to_unicode(text: &str, used: &BTreeSet<u32>) -> Result<String, String> {
     let (map, digits) = parse_to_unicode(text)?;
     let kept: BTreeMap<u32, String> = map.into_iter().filter(|(c, _)| used.contains(c)).collect();
     Ok(write_to_unicode(&kept, digits))
-}
-
-/// A simple TrueType font whose codes are numbered by the glyphs (what LibreOffice writes: code 1 is the first letter
-/// that appears in the document, and so on). The numbers would tell how many letters the covered text brought and where
-/// a letter came back: every code is given anew in the order of what is still visible in the whole document, with
-/// new widths, table to Unicode and font program.
-fn cut_numbered(doc: &mut Document, f: ObjectId, fd: &Dictionary, desc: Option<&Dictionary>, u: &Usage) -> Result<(), String> {
-    if u.in_form.contains(&f) {
-        return Err("a font with codes in order of use, shown inside a form".into());
-    }
-    if fd.has(b"Encoding") {
-        return Err("a simple embedded font with an encoding of its own".into());
-    }
-    let ff = desc.and_then(|d| reference(d, b"FontFile2")).ok_or("a font program that is not a separate object")?;
-    let data = plain(doc, ff)?;
-    let order: Vec<u32> = u.order.get(&f).cloned().unwrap_or_default();
-    // the table of the font must map every code to the glyph of the same number
-    let cmap = sfnt_table(&data, b"cmap").ok_or("a font program without its table of codes")?;
-    let sub = (0..be16(cmap, 2).unwrap_or(0) as usize)
-        .find_map(|i| (be16(cmap, 4 + i * 8)? == 1 && be16(cmap, 6 + i * 8)? == 0).then(|| be32(cmap, 8 + i * 8)).flatten())
-        .ok_or("a font program whose codes are not glyph numbers")? as usize;
-    if be16(cmap, sub) != Some(0) {
-        return Err("a font program whose codes are not glyph numbers".into());
-    }
-    let gid = |c: u32| -> Option<u16> { cmap.get(sub + 6 + c as usize).map(|b| *b as u16) };
-    if order.iter().any(|c| *c > 255 || gid(*c) != Some(*c as u16)) {
-        return Err("a font program whose codes are not glyph numbers".into());
-    }
-    if order.contains(&0) {
-        return Err("a font that shows its glyph number 0".into());
-    }
-    // old code -> new code
-    let new_of: BTreeMap<u32, u32> = order.iter().enumerate().map(|(i, c)| (*c, i as u32 + 1)).collect();
-    // widths
-    let first = fd.get(b"FirstChar").ok().and_then(num).unwrap_or(0.0) as u32;
-    let widths: Vec<Object> = match fd.get(b"Widths").ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o) {
-        Some(Object::Array(w)) => w.clone(),
-        _ => return Err("a list of widths that cannot be read".into()),
-    };
-    let old_w = |c: u32| -> Option<Object> { c.checked_sub(first).and_then(|k| widths.get(k as usize)).and_then(|o| doc.dereference(o).ok().map(|(_, o)| o.clone())) };
-    let mut new_w = vec![old_w(0).unwrap_or(Object::Integer(0))];
-    for c in &order {
-        new_w.push(old_w(*c).ok_or("a letter whose width is not known")?);
-    }
-    // table to Unicode
-    let tu = reference(fd, b"ToUnicode");
-    let new_tu = match tu {
-        Some(t) => {
-            let text = String::from_utf8(plain(doc, t)?).map_err(|_| "a table to Unicode that cannot be read".to_string())?;
-            let (map, digits) = parse_to_unicode(&text)?;
-            let renumbered: BTreeMap<u32, String> = map.into_iter().filter_map(|(c, v)| new_of.get(&c).map(|n| (*n, v))).collect();
-            Some((t, write_to_unicode(&renumbered, digits)))
-        }
-        None => None,
-    };
-    let keep: BTreeSet<u16> = order.iter().map(|c| *c as u16).collect();
-    let order16: Vec<u16> = order.iter().map(|c| *c as u16).collect();
-    let cutd = cut_sfnt(&data, &keep, Some(&order16), true)?;
-    let bbox = sfnt_box(&cutd);
-    let n = cutd.len();
-    put_stream(doc, ff, cutd, Some(n))?;
-    if let Some((t, text)) = new_tu {
-        put_stream(doc, t, text.into_bytes(), None)?;
-    }
-    let fm = doc.get_dictionary_mut(f).map_err(|_| "a font that cannot be changed".to_string())?;
-    fm.set("FirstChar", Object::Integer(0));
-    fm.set("LastChar", Object::Integer(order.len() as i64));
-    fm.set("Widths", Object::Array(new_w));
-    if let Some(r) = fd.get(b"FontDescriptor").ok().and_then(|o| o.as_reference().ok()) {
-        set_box(doc, r, bbox);
-    }
-    recode(doc, f, &new_of, false)
-}
-
-/// Writes every string that a page shows with font `f` with new codes (of two bytes when `two`).
-fn recode(doc: &mut Document, f: ObjectId, map: &BTreeMap<u32, u32>, two: bool) -> Result<(), String> {
-    for (_, pid) in doc.get_pages() {
-        let ops = decode(doc, pid).map_err(|_| "a page whose text cannot be read".to_string())?;
-        let res = match doc.get_page_resources(pid) {
-            Ok((Some(r), _)) => Some(r.clone()),
-            Ok((None, ids)) => ids.first().and_then(|i| doc.get_dictionary(*i).ok()).cloned(),
-            Err(_) => None,
-        };
-        let mut stack: Vec<bool> = vec![false];
-        let mut changed = false;
-        let mut out: Vec<Operation> = Vec::with_capacity(ops.len());
-        for mut op in ops {
-            match op.operator.as_str() {
-                "q" => stack.push(*stack.last().unwrap_or(&false)),
-                "Q" => {
-                    if stack.len() > 1 {
-                        stack.pop();
-                    }
-                }
-                "Tf" => {
-                    let id = op.operands.first().and_then(|n| res.as_ref().and_then(|r| r.get(b"Font").ok()).and_then(|o| dict_of(doc, o)).and_then(|fd| fd.get(name_of(n)).ok()));
-                    if let Some(s) = stack.last_mut() {
-                        *s = matches!(id, Some(Object::Reference(r)) if *r == f);
-                    }
-                }
-                "Tj" | "TJ" | "'" | "\"" if stack.last().copied().unwrap_or(false) => {
-                    let mut fix = |o: &mut Object| -> Result<(), String> {
-                        if let Object::String(b, _) = o {
-                            if two {
-                                if b.len() % 2 != 0 {
-                                    return Err("a string of a composite font with half a code".into());
-                                }
-                                for c in b.chunks_mut(2) {
-                                    let n = *map.get(&(((c[0] as u32) << 8) | c[1] as u32)).ok_or("a letter that no text shows")?;
-                                    c.copy_from_slice(&(n as u16).to_be_bytes());
-                                }
-                            } else {
-                                for c in b.iter_mut() {
-                                    *c = *map.get(&(*c as u32)).ok_or("a letter that no text shows")? as u8;
-                                }
-                            }
-                        }
-                        Ok(())
-                    };
-                    for o in op.operands.iter_mut() {
-                        match o {
-                            Object::Array(a) => a.iter_mut().try_for_each(&mut fix)?,
-                            o => fix(o)?,
-                        }
-                    }
-                    changed = true;
-                }
-                _ => {}
-            }
-            out.push(op);
-        }
-        if changed {
-            let bytes = lopdf::content::Content { operations: out }.encode().map_err(|_| "the page text could not be written".to_string())?;
-            let mut st = Stream::new(Dictionary::new(), bytes);
-            let _ = st.compress();
-            let id = doc.add_object(Object::Stream(st));
-            doc.get_object_mut(pid).and_then(|p| p.as_dict_mut()).map_err(|_| "the page cannot be changed".to_string())?.set("Contents", Object::Reference(id));
-        }
-    }
-    Ok(())
 }
 
 /// The letter of each glyph, read backwards from the Unicode table of codes of a TrueType or OpenType program
@@ -779,14 +472,14 @@ fn letters_of_glyphs(data: &[u8]) -> Option<BTreeMap<u16, u32>> {
 }
 
 /// A letter as a destination of a table to Unicode (two units for one outside the first plane).
-fn utf16_hex(u: u32) -> Option<String> {
+pub(super) fn utf16_hex(u: u32) -> Option<String> {
     let c = char::from_u32(u)?;
     let mut b = [0u16; 2];
     Some(format!("<{}>", c.encode_utf16(&mut b).iter().map(|x| format!("{x:04X}")).collect::<String>()))
 }
 
 /// The box of all glyphs of a TrueType program, in thousandths of its size.
-fn sfnt_box(data: &[u8]) -> Option<[f64; 4]> {
+pub(super) fn sfnt_box(data: &[u8]) -> Option<[f64; 4]> {
     let head = sfnt_table(data, b"head")?;
     let upem = be16(head, 18)? as f64;
     if upem <= 0.0 {
@@ -798,7 +491,7 @@ fn sfnt_box(data: &[u8]) -> Option<[f64; 4]> {
 
 /// The description of a cut font: its box is that of the glyphs that stay (makers often write the box of the letters
 /// they embedded), and the widest and average width, which can be counted the same way, go.
-fn set_box(doc: &mut Document, desc: ObjectId, bbox: Option<[f64; 4]>) {
+pub(super) fn set_box(doc: &mut Document, desc: ObjectId, bbox: Option<[f64; 4]>) {
     if let Ok(d) = doc.get_dictionary_mut(desc) {
         if let Some(b) = bbox.filter(|_| !super::planted("keep_box")) {
             d.set("FontBBox", Object::Array(b.iter().map(|v| Object::Real(*v)).collect()));
@@ -815,7 +508,7 @@ fn set_box(doc: &mut Document, desc: ObjectId, bbox: Option<[f64; 4]>) {
 /// one came back. When its program is embedded every code is given anew, in the order of what is still visible in the
 /// whole document, and the glyphs are numbered the same; a font that is not embedded keeps its codes (they name
 /// glyphs of a font everybody has) and only its lists are cut.
-fn cut_composite(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) -> Result<(), String> {
+fn cut_composite(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) -> Result<Option<Recode>, String> {
     if fd.get(b"Encoding").ok().map(name_of) != Some(b"Identity-H") {
         return Err("a composite font with codes other than Identity-H".into());
     }
@@ -836,9 +529,6 @@ fn cut_composite(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) ->
         return Err("a composite font whose program does not match its kind".into());
     }
     let embedded = f2.is_some() || f3.is_some();
-    if embedded && u.in_form.contains(&f) {
-        return Err("a composite font shown inside a form".into());
-    }
     if embedded && order.contains(&0) {
         return Err("a font that shows its glyph number 0".into());
     }
@@ -872,7 +562,7 @@ fn cut_composite(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) ->
                 if !has_tu {
                     named = letters_of_glyphs(&data).map(|l| (gids.clone(), l));
                 }
-                let cutd = cut_sfnt(&data, &gids.iter().copied().collect(), Some(&gids), false)?;
+                let cutd = cut_sfnt(&data, &gids.iter().copied().collect(), Some(&gids))?;
                 bbox = sfnt_box(&cutd);
                 let n = cutd.len();
                 put_stream(doc, id, cutd, Some(n))?;
@@ -992,17 +682,11 @@ fn cut_composite(doc: &mut Document, f: ObjectId, fd: &Dictionary, u: &Usage) ->
     if let Some(r) = desc_id {
         set_box(doc, r, bbox);
     }
-    if embedded {
-        recode(doc, f, &new_of, true)?;
-    }
-    Ok(())
+    Ok(embedded.then_some(Recode { two_in: true, map: new_of }))
 }
 
 /// Cuts one font that a covered letter used. Err says why this kind of font cannot be cut.
-pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<(), String> {
-    if u.unknown {
-        return Err("text that could not be read, so what a font still shows is not known".into());
-    }
+pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<Option<Recode>, String> {
     let total: usize = doc.objects.values().map(|o| count_refs(o, f)).sum();
     if u.homes.get(&f).copied().unwrap_or(0) != total {
         return Err("a font that something other than the lists of fonts of the pages uses".into());
@@ -1015,16 +699,20 @@ pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<(), String> {
         b"Type0" => return cut_composite(doc, f, &fd, u),
         b"Type1" | b"TrueType" | b"MMType1" => {
             let desc = fd.get(b"FontDescriptor").ok().and_then(|o| dict_of(doc, o)).cloned();
-            if desc.as_ref().is_some_and(|d| d.has(b"FontFile") || d.has(b"FontFile3")) {
-                return Err("an embedded font that is not a TrueType font".into());
-            }
-            if desc.as_ref().is_some_and(|d| d.has(b"FontFile2")) {
-                return cut_numbered(doc, f, &fd, desc.as_ref(), u);
+            if desc.as_ref().is_some_and(|d| d.has(b"FontFile") || d.has(b"FontFile2") || d.has(b"FontFile3")) {
+                return cut_simple(doc, f, &fd, u).map(Some);
             }
             if let Some(Object::Array(w)) = fd.get(b"Widths").ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o) {
+                // the list starts and ends at the first and the last letter that the document needed: it is written whole
                 let first = fd.get(b"FirstChar").ok().and_then(num).unwrap_or(0.0) as u32;
-                let new: Vec<Object> = w.iter().enumerate().map(|(k, x)| if used.contains(&(first + k as u32)) { x.clone() } else { Object::Integer(0) }).collect();
-                doc.get_dictionary_mut(f).map_err(|_| "a font that cannot be changed".to_string())?.set("Widths", Object::Array(new));
+                let new: Vec<Object> =
+                    (0..256u32).map(|c| c.checked_sub(first).and_then(|k| w.get(k as usize)).filter(|_| used.contains(&c)).cloned().unwrap_or(Object::Integer(0))).collect();
+                let ends = if super::planted("old_ends") { (first as i64, first as i64 + w.len() as i64 - 1) } else { (0, 255) };
+                let new = new[ends.0.clamp(0, 255) as usize..=ends.1.clamp(0, 255) as usize].to_vec();
+                let fm = doc.get_dictionary_mut(f).map_err(|_| "a font that cannot be changed".to_string())?;
+                fm.set("FirstChar", ends.0);
+                fm.set("LastChar", ends.1);
+                fm.set("Widths", Object::Array(new));
             }
             if let Some(Object::Dictionary(e)) = fd.get(b"Encoding").ok().cloned() {
                 if let Ok(Object::Array(dif)) = e.get(b"Differences") {
@@ -1060,7 +748,7 @@ pub fn cut(doc: &mut Document, f: ObjectId, u: &Usage) -> Result<(), String> {
         let new = cut_to_unicode(&text, &used)?;
         put_stream(doc, t, new.into_bytes(), None)?;
     }
-    Ok(())
+    Ok(None)
 }
 
 /// The tag of six capitals that makers put before the name of a cut font ("ABCDEF+Arial") is often made from the
@@ -1196,7 +884,7 @@ mod tests {
             assert!(has(&font, &outline_of(g)));
         }
         let keep: BTreeSet<u16> = [70u16, 71].into_iter().collect();
-        let cutf = cut_sfnt(&font, &keep, None, false).unwrap();
+        let cutf = cut_sfnt(&font, &keep, None).unwrap();
         assert!(has(&cutf, &outline_of(70)) && has(&cutf, &outline_of(71)));
         assert!(!has(&cutf, &outline_of(90)) && !has(&cutf, &outline_of(65)));
         assert!(cutf.len() < font.len() / 2);
@@ -1206,6 +894,6 @@ mod tests {
     fn a_font_of_another_kind_is_refused() {
         let mut other = synthetic(8);
         other[..4].copy_from_slice(b"OTTO");
-        assert!(cut_sfnt(&other, &BTreeSet::new(), None, false).is_err());
+        assert!(cut_sfnt(&other, &BTreeSet::new(), None).is_err());
     }
 }

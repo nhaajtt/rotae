@@ -53,6 +53,8 @@ pub const KERN_KEEP: f64 = 0.008;
 const COLUMN: f64 = 1.0;
 /// Two items keep at least this much between them, in em.
 const CLEAR: f64 = 0.1;
+/// How much wider than the other spaces of its line a space after a full stop can be.
+const STOP_STRETCH: f64 = 3.2;
 /// A band of "Cover whole lines" starts this far inside the page edge.
 pub const INSET: f64 = 18.0;
 /// Fallback for the width of a space, in thousandths of the size.
@@ -239,8 +241,10 @@ pub fn frame_to_page(dx: f64, dy: f64, x: f64, p: f64) -> (f64, f64) {
 /// The gaps between the letters of a line that are not part of the advance of a letter, and which of them are the glue
 /// of a justified line: a wide gap between two visible letters that another such gap of the line equals is glue (set
 /// to the width of a space), no column. A gap beside a covered letter is never judged by its size: how wide it is
-/// follows from the covered text. The tuples are place, advance, size and whether the letter is covered.
-fn gaps(xs: &[(f64, f64, f64, bool)]) -> (Vec<f64>, Vec<bool>) {
+/// follows from the covered text. After a full stop and the like some programs (TeX) stretch a space up to three times
+/// as much as the others of the line: such a gap is glue too when it is no wider than that. The tuples are place,
+/// advance, size, whether the letter is covered and whether it is such a mark.
+fn gaps(xs: &[(f64, f64, f64, bool, bool)]) -> (Vec<f64>, Vec<bool>) {
     let n = xs.len();
     // what the program wrote as the place of a letter is rounded: a gap of a hundred-thousandth of an em is no gap
     let e: Vec<f64> = (0..n.saturating_sub(1))
@@ -256,19 +260,22 @@ fn gaps(xs: &[(f64, f64, f64, bool)]) -> (Vec<f64>, Vec<bool>) {
         })
         .collect();
     let seen = |i: usize| !xs[i].3 && !xs[i + 1].3;
-    let glue: Vec<bool> = (0..e.len())
-        .map(|i| seen(i) && e[i] >= COLUMN * xs[i].2 && (0..e.len()).filter(|&j| j != i && seen(j) && (e[j] - e[i]).abs() <= 0.05_f64.max(0.003 * e[i].abs())).count() >= 1)
-        .collect();
+    let same = |i: usize| (0..e.len()).any(|j| j != i && seen(j) && (e[j] - e[i]).abs() <= 0.05_f64.max(0.003 * e[i].abs()));
+    let after_stop = |i: usize| {
+        let least = (0..e.len()).filter(|&j| j != i && seen(j) && !xs[j].4 && e[j] >= KERN * xs[j].2).map(|j| e[j]).fold(f64::MAX, f64::min);
+        xs[i].4 && least < f64::MAX && e[i] <= STOP_STRETCH * least && !super::planted("no_stop_glue")
+    };
+    let glue: Vec<bool> = (0..e.len()).map(|i| seen(i) && e[i] >= COLUMN * xs[i].2 && (same(i) || after_stop(i))).collect();
     (e, glue)
 }
 
 /// Start and end of every column of a line, as the other lines see it.
 fn spans_of(objs: &[Vec<Gl>], line: &[P]) -> Vec<(f64, f64)> {
-    let xs: Vec<(f64, f64, f64, bool)> = line
+    let xs: Vec<(f64, f64, f64, bool, bool)> = line
         .iter()
         .map(|p| {
             let g = &objs[p.o][p.k];
-            (p.along, g.adv / 1000.0 * g.st.fs * g.st.th * p.n, p.fsp, g.hit)
+            (p.along, g.adv / 1000.0 * g.st.fs * g.st.th * p.n, p.fsp, g.hit, g.stop)
         })
         .collect();
     let (e, glue) = gaps(&xs);
@@ -282,6 +289,37 @@ fn spans_of(objs: &[Vec<Gl>], line: &[P]) -> Vec<(f64, f64)> {
     v
 }
 
+/// Whether the small kerns between the letters of a word carry the rounding of the program: TeX and Word write whole
+/// numbers that make good what was rounded before, so they follow from everything that stands before them on the line,
+/// the covered text too. It is seen on the lines without a covered text: there the same two letters have different
+/// kerns. Kerns with fractions, or the same ones every time, are those of the font; with nothing to see it is assumed.
+fn rough_kerns(objs: &[Vec<Gl>], lines: &[Vec<P>], touched: &[bool]) -> bool {
+    type Pair<'a> = (&'a [u8], &'a [u8], &'a [u8]);
+    let mut pairs: std::collections::BTreeMap<Pair, Vec<f64>> = Default::default();
+    for (line, _) in lines.iter().zip(touched).filter(|(_, t)| !**t) {
+        for w in line.windows(2) {
+            let (a, b) = (&objs[w[0].o][w[0].k], &objs[w[1].o][w[1].k]);
+            if w[0].o == w[1].o && w[0].k + 1 == w[1].k && !b.fresh && !a.blank && !b.blank && b.kern.abs() < KERN * 1000.0 {
+                pairs.entry((&a.st.font, &a.bytes, &b.bytes)).or_default().push(b.kern);
+            }
+        }
+    }
+    if pairs.values().any(|v| v.iter().any(|k| (k - v[0]).abs() > 0.3)) {
+        return true;
+    }
+    !pairs.values().any(|v| v[0] != 0.0 && (v.len() > 1 || v[0].fract() != 0.0))
+}
+
+/// The kern of the font behind a rounded one, as well as it can be told: nothing below a quarter of a point (what Word
+/// rounds), else the nearest fortieth of an em (the kerns of TeX's fonts are such steps).
+fn smooth(e: f64, em: f64) -> f64 {
+    if e.abs() < 0.24 {
+        0.0
+    } else {
+        (e / em * 40.0).round() / 40.0 * em
+    }
+}
+
 struct Ctx<'a> {
     boxes: &'a [Rect],
     page: Rect,
@@ -291,6 +329,8 @@ struct Ctx<'a> {
     mids: Vec<Spot>,
     /// Start and end of every untouched line, for the margins of the text.
     plain: Vec<(i64, f64, f64)>,
+    /// The small kerns of this program carry its rounding.
+    rough: bool,
 }
 
 /// A cover not yet drawn: along the line, and the band across it.
@@ -437,7 +477,16 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
         })
         .collect();
     // what the lines of the page show: styles and places that belong to the page
-    let mut ctx = Ctx { boxes, page, whole_mode, starts: Vec::new(), ends: Vec::new(), mids: Vec::new(), plain: Vec::new() };
+    let mut ctx = Ctx {
+        boxes,
+        page,
+        whole_mode,
+        starts: Vec::new(),
+        ends: Vec::new(),
+        mids: Vec::new(),
+        plain: Vec::new(),
+        rough: rough_kerns(objs, &lines, &touched_line) && !super::planted("fine_kerns"),
+    };
     for (li, line) in lines.iter().enumerate() {
         if !touched_line[li] {
             for p in line {
@@ -557,12 +606,14 @@ fn lay_line(objs: &[Vec<Gl>], line: &[P], ctx: &Ctx, me: i64, plan: &mut Plan, p
     let (dx, dy, ang) = (line[0].dx, line[0].dy, line[0].ang);
     let (pa, pz) = along_range(&ctx.page, dx, dy);
     // the gap after each letter that is not part of its own advance
-    let (mut e, glue) = gaps(&gm.iter().map(|m| (m.x, m.adv, m.em, m.cut)).collect::<Vec<_>>());
+    let (mut e, glue) = gaps(&gm.iter().map(|m| (m.x, m.adv, m.em, m.cut, m.g.stop)).collect::<Vec<_>>());
     // a small gap beside a space is the stretch of a justified line (or a kern of the pair): how much a line was stretched
     // follows from the covered text, so the spaces are the spaces of the font
     for i in 0..e.len() {
         if (gm[i].g.blank || gm[i + 1].g.blank) && e[i].abs() < KERN * gm[i].em {
             e[i] = 0.0;
+        } else if ctx.rough && e[i].abs() < KERN * gm[i].em {
+            e[i] = smooth(e[i], gm[i].em);
         }
     }
     if e.iter().zip(&gm).any(|(e, m)| *e < -KERN * m.em - 0.01) {
