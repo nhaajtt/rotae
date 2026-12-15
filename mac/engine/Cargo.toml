@@ -37,6 +37,8 @@ qrcode = { version = "0.14", default-features = false, features = ["image", "svg
 rqrr = "0.11"
 vtracer = "1"
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "std"] }
+# the model library is opened with this first: ort itself stops the program when it cannot be loaded
+libloading = "0.8"
 getrandom = "0.4"
 libc = "0.2"
 

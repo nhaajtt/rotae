@@ -186,6 +186,10 @@ pub fn tools_dir() -> PathBuf {
 
 /// Path of an installed tool: our tools folder first, then PATH.
 pub fn tool_path(id: &str) -> Option<PathBuf> {
+    // the library is published for Windows and Linux here; one of those left in the folder cannot run on a Mac
+    if cfg!(target_os = "macos") && id == "ai" {
+        return None;
+    }
     let exe = exe_name(id)?;
     let dir = tools_dir().join(id);
     if let Some(p) = find_file(&dir, exe, 3) {
@@ -234,6 +238,10 @@ fn install_tool_once(id: &str) -> Result<PathBuf> {
     #[cfg(not(windows))]
     if let Some(hint) = linux_hint(id) {
         bail!("{}", missing(id, hint));
+    }
+    #[cfg(target_os = "macos")]
+    if id == "ai" {
+        bail!("Rotae for Mac does not have this add-on: it uses what macOS brings for faces and backgrounds");
     }
     #[cfg(not(windows))]
     let url = linux_source(id).context("unknown tool")?;

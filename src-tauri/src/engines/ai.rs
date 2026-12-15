@@ -27,13 +27,42 @@ pub fn run(paths: &[PathBuf], action: &Action, progress: Progress) -> Result<Vec
 
 const MISSING: &str = "the AI add-on isn't installed yet: Settings › Add-ons";
 
+const NOT_ON_MAC: &str = "this needs the AI add-on, which Rotae for Mac does not have (it uses what macOS brings for faces and backgrounds)";
+
+/// Whether the model library can be opened and is new enough. `ort` ends the program when it is not, so this is asked
+/// before `ort` sees the library.
+fn usable(dll: &Path) -> Result<()> {
+    #[repr(C)]
+    struct Base {
+        api: *const std::ffi::c_void,
+        version: Option<unsafe extern "C" fn() -> *const std::ffi::c_char>,
+    }
+    let start = "the AI add-on couldn't start";
+    let again = "Download it again in Settings › Add-ons";
+    // SAFETY: the library is the pinned file of the add-on folder; its start code runs, as it does when ort opens it.
+    // The function and its answer are the first lines of the C interface of ONNX Runtime and have never changed.
+    let version = unsafe {
+        let lib = libloading::Library::new(dll).map_err(|e| anyhow::anyhow!("{start}: its library could not be loaded ({e}). {again}"))?;
+        let base = lib.get::<unsafe extern "C" fn() -> *const Base>(b"OrtGetApiBase\0").map(|f| f()).unwrap_or(std::ptr::null());
+        let said = base.as_ref().and_then(|b| b.version).map(|f| f()).filter(|p| !p.is_null());
+        said.map(|p| std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned())
+    };
+    let Some(version) = version else { bail!("{start}: the file {} is not the ONNX Runtime library. {again}", dll.display()) };
+    let mut parts = version.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    if (parts.next(), parts.next().is_some_and(|m| m >= ort::MINOR_VERSION)) != (Some(1), true) {
+        bail!("{start}: its library is version {version}, and 1.{} or newer is needed. {again}", ort::MINOR_VERSION);
+    }
+    Ok(())
+}
+
 /// Loads onnxruntime.dll from the add-on folder once. Only success is remembered, so installing the
 /// add-on after a first failed try works without restarting.
 fn runtime() -> Result<()> {
     static READY: Mutex<bool> = Mutex::new(false);
     let mut ready = READY.lock().unwrap_or_else(|e| e.into_inner());
     if !*ready {
-        let dll = addons::tool_path("ai").context(MISSING)?;
+        let dll = addons::tool_path("ai").context(if cfg!(target_os = "macos") { NOT_ON_MAC } else { MISSING })?;
+        usable(&dll)?;
         ort::init_from(dll.to_string_lossy().to_string()).commit().map_err(|e| anyhow::anyhow!("the AI add-on couldn't start: {e}"))?;
         *ready = true;
     }
@@ -251,4 +280,39 @@ fn upscale(src: &Path, scale: u32) -> Result<PathBuf> {
     save(&image::open(&tmp_out)?, &out, &fmt, 95)?;
     let _ = std::fs::remove_file(&tmp_out);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No library, a file that is none, and a library that is another one: a sentence each time, and the program goes on.
+    #[test]
+    fn a_model_library_that_cannot_be_used_is_an_error_with_a_reason() {
+        let d = crate::testdir::TestDir::new("ai-lib");
+        let gone = d.join("not-here.dll");
+        let said = |p: &Path| usable(p).unwrap_err().to_string();
+        assert!(said(&gone).contains("could not be loaded"), "{}", said(&gone));
+        let text = d.join("text.dll");
+        std::fs::write(&text, "this is no library").unwrap();
+        assert!(said(&text).contains("could not be loaded"), "{}", said(&text));
+        let other = Path::new(if cfg!(windows) {
+            "version.dll"
+        } else if cfg!(target_os = "macos") {
+            "/usr/lib/libSystem.B.dylib"
+        } else {
+            "libc.so.6"
+        });
+        assert!(said(other).contains("is not the ONNX Runtime library"), "{}", said(other));
+    }
+
+    /// Rotae for Mac has no model library; whoever asks for one is told so, and nothing is downloaded.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_a_mac_the_models_are_refused_with_a_reason() {
+        let img = DynamicImage::ImageRgb8(image::RgbImage::new(64, 64));
+        assert!(faces(&img).unwrap_err().to_string().contains("Rotae for Mac"));
+        assert!(addons::install_tool("ai").unwrap_err().to_string().contains("Rotae for Mac"));
+        assert!(addons::tool_path("ai").is_none());
+    }
 }

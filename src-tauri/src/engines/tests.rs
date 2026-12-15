@@ -833,7 +833,9 @@ fn outputs_mean_the_same_as_the_input() {
 }
 
 /// A free portrait (NASA, public domain: tests/fixtures/NOTICE.txt) has one face and a blank picture has none;
-/// blurring changes the face and nothing far from it.
+/// blurring changes the face and nothing far from it. Rotae for Mac does not use this
+/// model: macOS finds the faces there.
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn the_face_finder_finds_the_face_in_a_free_portrait() {
     crate::testdir::need_add_on("ai", Some(super::ai::YUNET));
