@@ -23,6 +23,11 @@ mod clipboard;
 mod settings;
 #[path = "shim/winrt.rs"]
 mod winrt;
+#[path = "shim/clean.rs"]
+mod clean;
+#[cfg(test)]
+#[path = "../../../src-tauri/src/testdir.rs"]
+mod testdir;
 
 mod desk;
 mod devkit;

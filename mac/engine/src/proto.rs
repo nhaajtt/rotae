@@ -252,6 +252,6 @@ pub fn unattended_ok(a: &Action) -> bool {
         | PageNumbers | PdfText | ExtractImages | Native { .. } => true,
         Merge | Split | Redact { .. } | Extract | CopyPath | CopyText | Strings | PeInfo | VerifySignature | Sandbox | Encrypt { .. } | Decrypt { .. }
         | Shred | Locks | VirusTotal | Tool { .. } | Base64 { .. } | CopyPathAs { .. } | Diff | Frames { .. } | Slideshow { .. } | Transcribe { .. }
-        | QrMake | ContactSheet | Pages { .. } | Stamp { .. } | Protect { .. } | Unprotect { .. } | Custom { .. } | AskClaude { .. } | Pentest { .. } => false,
+        | QrMake | ContactSheet | Pages { .. } | Stamp { .. } | Protect { .. } | Unprotect { .. } | Custom { .. } | Clean { .. } | Pentest { .. } => false,
     }
 }

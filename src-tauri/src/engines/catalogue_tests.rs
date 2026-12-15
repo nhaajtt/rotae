@@ -113,12 +113,16 @@ const EXPECTED_REFUSALS: &[(&str, &str, &str)] = &[
 fn external(a: &serde_json::Value, ext: &str) -> Option<&'static str> {
     match a["op"].as_str().unwrap() {
         "virus_total" => Some("sends the file's hash to VirusTotal: needs a key and the network"),
+        "clean" if !crate::clean::AVAILABLE => Some("this build has no Clean"),
         "remove_bg" | "blur_faces" | "upscale" | "transcribe" => Some("needs the AI add-on download"),
         "tool" => Some("needs the pentest tool the user installed"),
         "protect" | "unprotect" => Some("asks for a password in a window"),
         "copy_path" | "copy_path_as" | "copy_text" | "hashes" | "locks" => Some("writes to the clipboard of the desktop"),
         "ocr" => Some("uses the Windows OCR engine or the add-on"),
-        "convert" if matches!(ext, "docx" | "xlsx") && a["to"] != "md" && a["to"] != "txt" => Some("office conversion needs LibreOffice or Microsoft Office"),
+        "convert" if matches!(ext, "docx" | "xlsx") && super::office::needs_office(ext, a["to"].as_str().unwrap_or("")) => {
+            Some("office conversion needs LibreOffice or Microsoft Office")
+        }
+        "convert" if a["to"] == "docx" => Some("writing a Word file needs LibreOffice or Microsoft Office"),
         "convert" if ext == "pdf" && a["to"] != "txt" => Some("PDF to office needs LibreOffice"),
         "convert" if ext == "html" && a["to"] == "pdf" => Some("printing to PDF needs a browser window"),
         "convert" if ext == "md" && a["to"] == "pdf" => Some("printing to PDF needs a browser window"),

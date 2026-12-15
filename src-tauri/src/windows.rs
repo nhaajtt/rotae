@@ -296,11 +296,13 @@ pub fn give_files(app: &AppHandle, sid: u32, paths: &[PathBuf]) {
 }
 
 /// The opening the wheel is in now (0 before the first).
+#[cfg(windows)]
 pub fn current_sid() -> u32 {
     SHOWN.load(Ordering::SeqCst)
 }
 
 /// The wheel's pointer for a place inside its window (physical pixels from its top-left corner).
+#[cfg(windows)]
 pub fn pointer_in(app: &AppHandle, x: i32, y: i32, drop: bool) {
     let event = if drop { "overlay:drop" } else { "overlay:move" };
     let _ = app.emit_to("overlay", event, (x, y));

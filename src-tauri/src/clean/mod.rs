@@ -50,14 +50,11 @@ pub struct Report {
     pub not_looked: Vec<String>,
 }
 
-/// An area of a picture to cover: [left, top, width, height] as fractions of the picture as it is shown.
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
-pub struct CoverBox {
-    pub rect: [f64; 4],
-    /// "fill" (solid, cannot be undone), or for faces only "mosaic" or "blur" (can sometimes be partly undone).
-    #[serde(default)]
-    pub style: String,
-}
+pub use crate::engines::CoverBox;
+
+/// Whether this build can make clean copies (the engine of Rotae for Mac has a module of this name that cannot).
+#[cfg(test)]
+pub const AVAILABLE: bool = true;
 
 #[derive(Deserialize, Clone, Debug, Default)]
 pub struct Options {
@@ -375,3 +372,42 @@ pub async fn clean_scan(window: tauri::WebviewWindow, path: String) -> Result<Sc
 
 #[cfg(test)]
 mod tests;
+
+/// The Clean action of the wheel on one file: a copy that was read again and gives away none of what it was asked to
+/// remove, and a note of what went and what stays.
+pub fn run_action(
+    paths: &[PathBuf],
+    remove_credentials: bool,
+    boxes: &[CoverBox],
+    keep_markup: bool,
+    remove_notes: bool,
+    progress: crate::engines::Progress,
+) -> Result<Vec<PathBuf>> {
+    let [src] = paths else { bail!("expected one file") };
+    if !supported(src) {
+        // other picture formats: the picture is written again without its details
+        if crate::naming::kind(src) == crate::naming::Kind::Image {
+            return crate::engines::image::run(src, &crate::engines::Action::StripMetadata, progress);
+        }
+        bail!("Clean does not know this kind of file yet");
+    }
+    let done = clean(src, &Options { remove_credentials, boxes: boxes.to_vec(), keep_markup, remove_notes })?;
+    let n = done.removed.len();
+    if n == 0 {
+        crate::engines::note("Nothing to remove: the file gave nothing away that Clean can find");
+    } else {
+        let names: Vec<_> = done.removed.iter().take(3).map(|x| x.label.split(" (").next().unwrap_or("").to_string()).collect();
+        crate::engines::note(&format!("Removed {n}: {}{}", names.join(", "), if n > 3 { ", ..." } else { "" }));
+    }
+    if let Some(n) = done.faces_left.filter(|n| *n > 0) {
+        crate::engines::note(&format!("{n} face(s) can still be seen in the copy: look at it before sharing"));
+    }
+    if let Some(n) = done.private_left.filter(|n| *n > 0) {
+        crate::engines::note(&format!("{n} QR code(s) with private data can still be read in the copy: look at it before sharing"));
+    }
+    let left = done.after.findings.iter().filter(|x| !x.removable || (x.kind == "credentials" && !remove_credentials)).count();
+    if left > 0 {
+        crate::engines::note(&format!("{left} thing(s) stay in the copy and are listed in Review"));
+    }
+    Ok(vec![done.output])
+}

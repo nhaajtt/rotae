@@ -12,10 +12,16 @@ use std::{
 
 const NEED: &str = "Office documents need Microsoft Office or the free LibreOffice (libreoffice.org)";
 
+/// Whether a conversion of a file with this extension needs Microsoft Office or LibreOffice (only Word to Markdown
+/// is read here without them).
+pub fn needs_office(ext: &str, to: &str) -> bool {
+    !(to == "md" && ext == "docx")
+}
+
 pub fn run(src: &Path, action: &Action, progress: Progress) -> Result<Vec<PathBuf>> {
     let Action::Convert { to } = action else { bail!("not available for documents") };
     progress(0.1);
-    if to == "md" && ext(src) == "docx" {
+    if !needs_office(&ext(src), to) {
         return super::docx::to_markdown(src).map(|p| vec![p]);
     }
     let input = if matches!(ext(src).as_str(), "md" | "markdown" | "txt" | "csv") {
