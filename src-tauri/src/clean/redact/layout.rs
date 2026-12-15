@@ -509,7 +509,7 @@ pub fn plan_page(objs: &mut [Vec<Gl>], boxes: &[Rect], page: Rect, whole_mode: b
             let x = if o.moved { o.x } else { p.along };
             let (cx, cy) = frame_to_page(p.dx, p.dy, x + g.adv / 1000.0 * g.st.fs * g.st.th * p.n / 2.0, p.perp + 0.25 * p.fsp);
             if plan.count_bands.iter().any(|b| cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3]) {
-                expected += 1;
+                expected += g.letters;
             }
         }
     }

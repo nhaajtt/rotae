@@ -25,6 +25,8 @@ pub struct Font {
     spaces: std::collections::BTreeSet<u32>,
     /// The font has a table to Unicode: it, not the code 32, says which codes are spaces.
     has_unicode: bool,
+    /// Codes that the table to Unicode maps to more than one letter (a ligature such as "fi"), and how many.
+    many: BTreeMap<u32, usize>,
 }
 
 fn num(o: &Object) -> Option<f64> {
@@ -80,8 +82,13 @@ impl Font {
     pub fn load(doc: &Document, f: &Dictionary) -> Option<Font> {
         let mut font = Self::load_widths(doc, f)?;
         font.has_unicode = matches!(get(doc, f, b"ToUnicode"), Some(Object::Stream(_)));
-        (font.blank, font.spaces) = blank_codes(doc, f);
+        (font.blank, font.spaces, font.many) = blank_codes(doc, f);
         Some(font)
+    }
+
+    /// How many letters a reader finds for one code (a ligature gives two or three).
+    pub fn letters(&self, code: u32) -> usize {
+        self.many.get(&code).copied().unwrap_or(1)
     }
 
     pub fn is_blank(&self, code: u32) -> bool {
@@ -107,6 +114,7 @@ impl Font {
             blank: Default::default(),
             spaces: Default::default(),
             has_unicode: false,
+            many: BTreeMap::new(),
         };
         let set_asc = |font: &mut Font, d: Option<&Dictionary>| {
             if let Some(d) = d {
@@ -221,11 +229,14 @@ impl Font {
     }
 }
 
-/// The codes that the table to Unicode of a font maps to a space, and those of them that map to U+0020.
-fn blank_codes(doc: &Document, f: &Dictionary) -> (std::collections::BTreeSet<u32>, std::collections::BTreeSet<u32>) {
-    let (mut out, mut sp) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
-    let Some(Object::Stream(st)) = get(doc, f, b"ToUnicode") else { return (out, sp) };
-    let Ok(bytes) = st.decompressed_content_with_limit(4 << 20) else { return (out, sp) };
+type Codes = std::collections::BTreeSet<u32>;
+
+/// The codes that the table to Unicode of a font maps to a space, those of them that map to U+0020, and those that
+/// it maps to more than one letter (with how many letters other than spaces).
+fn blank_codes(doc: &Document, f: &Dictionary) -> (Codes, Codes, BTreeMap<u32, usize>) {
+    let (mut out, mut sp, mut many) = (Codes::new(), Codes::new(), BTreeMap::new());
+    let Some(Object::Stream(st)) = get(doc, f, b"ToUnicode") else { return (out, sp, many) };
+    let Ok(bytes) = st.decompressed_content_with_limit(4 << 20) else { return (out, sp, many) };
     let text = String::from_utf8_lossy(&bytes);
     let hex = |t: &str| t.strip_prefix('<').and_then(|t| t.strip_suffix('>')).and_then(|h| u32::from_str_radix(h, 16).ok());
     let toks: Vec<&str> = text.split_whitespace().collect();
@@ -235,6 +246,11 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (std::collections::BTreeSet<u3
             "beginbfchar" => {
                 i += 1;
                 while i + 1 < toks.len() && toks[i] != "endbfchar" {
+                    if let Some(c) = hex(toks[i]) {
+                        if let Some(n) = letters_of(toks[i + 1]).filter(|n| *n != 1) {
+                            many.insert(c, n);
+                        }
+                    }
                     if let (Some(c), Some(u)) = (hex(toks[i]), hex(toks[i + 1])) {
                         if u == 0x20 || u == 0xA0 {
                             out.insert(c);
@@ -267,5 +283,16 @@ fn blank_codes(doc: &Document, f: &Dictionary) -> (std::collections::BTreeSet<u3
             _ => i += 1,
         }
     }
-    (out, sp)
+    (out, sp, many)
+}
+
+/// The letters other than spaces in a destination of a table to Unicode (`<00660069>` is two), when it is longer than
+/// one letter.
+fn letters_of(t: &str) -> Option<usize> {
+    let h = t.strip_prefix('<')?.strip_suffix('>')?;
+    if h.len() <= 4 || h.len() % 4 != 0 {
+        return None;
+    }
+    let units: Vec<u16> = (0..h.len() / 4).map(|k| u16::from_str_radix(&h[k * 4..k * 4 + 4], 16).ok()).collect::<Option<_>>()?;
+    Some(char::decode_utf16(units).filter_map(Result::ok).filter(|c| !c.is_whitespace() && !c.is_control()).count())
 }

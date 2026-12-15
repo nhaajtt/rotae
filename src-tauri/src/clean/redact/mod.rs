@@ -9,6 +9,7 @@
 
 #[cfg(test)]
 mod attack;
+mod cff;
 mod content;
 mod font;
 mod fontcut;

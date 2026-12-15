@@ -162,6 +162,8 @@ pub(super) struct Gl {
     pub space: bool,
     /// The code is a space (in any font): it leaves no letter for a reader to count.
     pub blank: bool,
+    /// How many letters a reader finds for it (two for a ligature such as "fi").
+    pub letters: usize,
     pub st: Ts,
     /// The transformation of the page that stood when the letter was drawn.
     pub ctm: Mat,
@@ -1217,6 +1219,7 @@ impl<'a> Walker<'a> {
                                     let Some(w) = self.font(res, &name).and_then(|f| f.width(code)) else { return unsure("a letter whose width is not known") };
                                     let space = !two && code == 32;
                                     let blank = self.font(res, &name).map_or(code == 32, |f| f.is_blank(code));
+                                    let letters = self.font(res, &name).map_or(1, |f| f.letters(code));
                                     let mut adv = w + 1000.0 * gs.tc / gs.fs;
                                     if space {
                                         adv += 1000.0 * gs.tw / gs.fs;
@@ -1258,6 +1261,7 @@ impl<'a> Walker<'a> {
                                         fresh,
                                         space,
                                         blank,
+                                        letters,
                                         st,
                                         ctm: gs.ctm,
                                         ab,
@@ -1327,12 +1331,21 @@ fn holds(outer: &Rect, inner: &Rect, tol: f64) -> bool {
     inner[0] >= outer[0] - tol && inner[1] >= outer[1] - tol && inner[2] <= outer[2] + tol && inner[3] <= outer[3] + tol
 }
 
-/// Takes out what a dropped clip leaves behind: a `q` ... `Q` pair that sets nothing itself (only other pairs and
-/// marks of the structure stand directly in it), and an `n` that ends no path. A page whose program wrote such a clip
-/// only because a covered word was too wide for its cell then reads as the page of a shorter word.
+/// Takes out what does nothing: a `q` ... `Q` pair in which nothing is drawn or shown (`Q` puts back all the state it
+/// set, so a place, a colour or a clip in it does nothing), a pair that holds only other pairs, and an `n` that ends
+/// no path. What a covered text leaves
+/// behind is such a scope: a text object that lost all its letters still stands where the covered text began (a
+/// centred name), and a clip that a program wrote only because a covered word was too wide for its cell. The marks of
+/// the structure inside stay. Inside a text object a scope that moves the text is kept (the text matrix is not put back).
 fn idle_scopes(ops: Vec<Operation>) -> Vec<Operation> {
     const NEUTRAL: [&str; 5] = ["BDC", "EMC", "BMC", "DP", "MP"];
     const PATH: [&str; 9] = ["re", "m", "l", "c", "v", "y", "h", "W", "W*"];
+    // what sets state only; anything else (showing text, painting, pictures, shadings, unknown operators) is busy
+    const STATE: [&str; 38] = [
+        "cm", "w", "J", "j", "M", "d", "ri", "i", "gs", "CS", "cs", "SC", "SCN", "sc", "scn", "G", "g", "RG", "rg", "K", "k", "Tc", "Tw", "Tz", "TL", "Tf", "Tr", "Ts", "m", "l",
+        "c", "v", "y", "h", "re", "W", "W*", "n",
+    ];
+    const MOVE: [&str; 4] = ["Td", "TD", "Tm", "T*"];
     let mut ops: Vec<Operation> = ops;
     let mut prev: Option<String> = None;
     ops.retain(|o| {
@@ -1341,7 +1354,50 @@ fn idle_scopes(ops: Vec<Operation>) -> Vec<Operation> {
         keep
     });
     let mut drop = vec![false; ops.len()];
-    // for every open `q`: its index and whether something other than a pair or a mark stands directly in it
+    // for every open `q`: its index, whether something in it paints, and whether a text object was open at it
+    let mut stack: Vec<(usize, bool, bool)> = Vec::new();
+    let mut in_text = false;
+    fn busy_all(stack: &mut [(usize, bool, bool)]) {
+        stack.iter_mut().for_each(|t| t.1 = true);
+    }
+    for (i, o) in ops.iter().enumerate() {
+        match o.operator.as_str() {
+            "q" => stack.push((i, false, in_text)),
+            "Q" => {
+                if let Some((q, busy, text_at_q)) = stack.pop() {
+                    // a scope that opens a text object and leaves it open behind it (or the other way round) is kept
+                    if !busy && text_at_q == in_text {
+                        for (k, d) in drop.iter_mut().enumerate().take(i + 1).skip(q) {
+                            *d = !NEUTRAL.contains(&ops[k].operator.as_str());
+                        }
+                    }
+                }
+            }
+            "BT" => in_text = true,
+            "ET" => {
+                in_text = false;
+                // a text object opened outside a scope and closed inside it (or the other way round) keeps both
+                if stack.last().is_some_and(|t| t.2) {
+                    busy_all(&mut stack);
+                }
+            }
+            op if NEUTRAL.contains(&op) || STATE.contains(&op) => {}
+            op if MOVE.contains(&op) => {
+                if stack.last().is_some_and(|t| t.2) {
+                    busy_all(&mut stack);
+                }
+            }
+            _ => busy_all(&mut stack),
+        }
+    }
+    let mut k = 0;
+    ops.retain(|_| {
+        k += 1;
+        !drop[k - 1]
+    });
+    // then a pair in which only other pairs and marks stand directly does nothing either, however the program nested
+    // its pairs (LibreOffice nests the pairs of table cells differently when a name is wider than its cell)
+    let mut drop = vec![false; ops.len()];
     let mut stack: Vec<(usize, bool)> = Vec::new();
     for (i, o) in ops.iter().enumerate() {
         match o.operator.as_str() {

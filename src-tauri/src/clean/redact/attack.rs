@@ -665,7 +665,12 @@ fn build_spec(s: &Spec) -> Vec<u8> {
         let ff = doc.add_object(Stream::new(Dictionary::new(), super::fontcut::synthetic(128)));
         let fdesc = doc.add_object(dictionary! {"Type" => "FontDescriptor", "FontName" => name, "Flags" => 4, "FontBBox" => vec![0.into(), 0.into(), 1000.into(), 1000.into()], "ItalicAngle" => 0, "Ascent" => 800, "Descent" => -200, "CapHeight" => 700, "StemV" => 80, "FontFile2" => ff});
         let cf = doc.add_object(dictionary! {"Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => name, "CIDToGIDMap" => "Identity", "FontDescriptor" => fdesc, "DW" => 1000, "W" => vec![Object::Integer(32), Object::Array(widths)]});
-        dictionary! {"Type" => "Font", "Subtype" => "Type0", "BaseFont" => name, "Encoding" => "Identity-H", "DescendantFonts" => vec![Object::Reference(cf)]}
+        // the table to Unicode that makers write with such a font: here each code is its letter
+        let tu = doc.add_object(Stream::new(
+            Dictionary::new(),
+            b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfrange\n<0020> <007E> <0020>\nendbfrange\nendcmap\n".to_vec(),
+        ));
+        dictionary! {"Type" => "Font", "Subtype" => "Type0", "BaseFont" => name, "Encoding" => "Identity-H", "DescendantFonts" => vec![Object::Reference(cf)], "ToUnicode" => tu}
     } else if s.widths_used {
         let mut used = [false; 128];
         for p in &s.pages {
@@ -1026,6 +1031,23 @@ fn whole_lines_leave_nothing_to_measure() {
 }
 
 thread_local!(static WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+#[test]
+fn a_composite_font_whose_letters_cannot_be_named_makes_a_picture_of_the_new_page() {
+    // without a table to Unicode a reader guesses each letter from its code; the cut gives new codes and the program
+    // has no table of codes to name them by, so the page does not stay text with the old codes
+    let spec = s_two_byte("QXZJ");
+    let mut doc = Document::load_mem(&build_spec(&spec)).unwrap();
+    for o in doc.objects.values_mut() {
+        if let Object::Dictionary(d) = o {
+            d.remove(b"ToUnicode");
+        }
+    }
+    let mut pdf = Vec::new();
+    doc.save_to(&mut pdf).unwrap();
+    let o = redact(&pdf, &requests(&spec)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(o.pages.iter().all(|p| matches!(&p.kind, Kind::Picture { reason } if reason.contains("table to Unicode") && reason.contains("as laid out again"))), "{:?}", o.pages);
+}
 
 #[test]
 fn a_font_that_holds_only_the_letters_of_the_page() {

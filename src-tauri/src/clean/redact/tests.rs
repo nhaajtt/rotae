@@ -587,16 +587,34 @@ fn the_same_page_from_a_real_program_gives_the_same_copy_for_every_name() {
     real_pages(&std::path::PathBuf::from(std::env::var("ROTAE_REAL").expect("ROTAE_REAL")));
 }
 
-/// The same check on the small set in the repository: six pages from Chrome and LibreOffice, three names each.
+/// The same check on the small set in the repository: six pages from Chrome, LibreOffice and Typst, three names each.
 #[test]
 fn the_same_page_from_a_real_program_in_the_repository_gives_the_same_copy() {
     real_pages(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real"));
 }
 
 fn real_pages(root: &std::path::Path) {
+    let bad = real_bad(root, &std::env::var("ROTAE_REAL_ONLY").unwrap_or_default());
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// Planted faults in the cut of fonts must be seen on the real Typst pages of the repository (Typst numbers glyphs in
+/// the order in which it meets the letters, and writes the box of the letters it embedded).
+#[test]
+fn codes_in_their_old_order_and_the_box_of_the_maker_are_seen_on_real_pages() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/real");
+    for fault in ["old_order", "keep_box"] {
+        FAULT.with(|f| f.set(fault));
+        let bad = real_bad(&root, "ty/");
+        FAULT.with(|f| f.set(""));
+        assert!(bad.iter().any(|b| b.contains(": equal ")), "planted fault {fault}: every copy still equal: {bad:?}");
+    }
+}
+
+/// What the real-file check found wrong on the pages whose label holds `only`.
+fn real_bad(root: &std::path::Path, only: &str) -> Vec<String> {
     engine();
     let names: Vec<String> = std::fs::read_to_string(root.join("names.txt")).unwrap().lines().map(str::to_string).collect();
-    let only = std::env::var("ROTAE_REAL_ONLY").unwrap_or_default();
     let limit: usize = std::env::var("ROTAE_REAL_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
     let mut bad = Vec::new();
     let mut progs: Vec<_> =
@@ -607,7 +625,7 @@ fn real_pages(root: &std::path::Path) {
         pages.sort_by_key(|e| e.file_name());
         for pg in pages {
             let label = format!("{}/{}", prog.file_name().to_string_lossy(), pg.file_name().to_string_lossy());
-            if !only.is_empty() && !label.contains(&only) {
+            if !only.is_empty() && !label.contains(only) {
                 continue;
             }
             // (name, boxes, lines on the page, file)
@@ -624,7 +642,13 @@ fn real_pages(root: &std::path::Path) {
                 files.iter().for_each(|x| *c.entry(f(x)).or_default() += 1);
                 c.into_iter().max_by_key(|(_, n)| *n).map_or(0, |(k, _)| k)
             };
-            let (nb, nl, ns) = (common(&|x| x.1.len()), common(&|x| x.2), common(&|x| x.4 as usize));
+            let (nb, nl) = (common(&|x| x.1.len()), common(&|x| x.2));
+            // the rest of the page most of the names with these line breaks share
+            let ns = {
+                let mut c: BTreeMap<usize, usize> = BTreeMap::new();
+                files.iter().filter(|x| x.1.len() == nb && x.2 == nl).for_each(|x| *c.entry(x.4 as usize).or_default() += 1);
+                c.into_iter().max_by_key(|(_, n)| *n).map_or(0, |(k, _)| k)
+            };
             let mut other_page = Vec::new();
             let mut left_out = Vec::new();
             let mut copies: BTreeMap<Vec<u8>, Vec<String>> = BTreeMap::new();
@@ -663,7 +687,7 @@ fn real_pages(root: &std::path::Path) {
             }
         }
     }
-    assert!(bad.is_empty(), "{bad:?}");
+    bad
 }
 
 /// A name, its boxes, its line count, the original and the fingerprint of the rest of its page.
@@ -733,4 +757,147 @@ pub(super) fn real_boxes(d: &[u8], name: &str) -> (Vec<[f64; 4]>, usize) {
         }
     }
     (rects, lines)
+}
+
+/// Originals for the real-file check out of a public PDF made by Word: the name on page 1 (ROTAE_WORD_NAME) is
+/// replaced by each name of ROTAE_WORD_OUT/names.txt that the letters in its font can write, and what follows on the
+/// line moves by the difference of the widths, as Word sets a line that starts at the left. The files go to
+/// ROTAE_WORD_OUT/<ROTAE_WORD_AS>/<nn>.pdf. Without a name the text of page 1 is printed.
+#[test]
+#[ignore]
+fn pages_of_a_word_file_with_other_names() {
+    engine();
+    let d = std::fs::read(std::env::var("ROTAE_WORD_SRC").unwrap()).unwrap();
+    let Ok(name) = std::env::var("ROTAE_WORD_NAME") else {
+        let doc = crate::engines::pdf::pdfium().unwrap().load_pdf_from_byte_slice(&d, None).unwrap();
+        eprintln!("{}", doc.pages().get(0).unwrap().text().unwrap().all());
+        return;
+    };
+    let out = std::path::PathBuf::from(std::env::var("ROTAE_WORD_OUT").unwrap());
+    let dir = out.join(std::env::var("ROTAE_WORD_AS").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let names: Vec<String> = std::fs::read_to_string(out.join("names.txt")).unwrap().lines().map(str::to_string).collect();
+    let (mut made, mut no_letters) = (0, Vec::new());
+    for (i, w) in names.iter().enumerate() {
+        match word_variant(&d, &name, w) {
+            Some(pdf) => {
+                std::fs::write(dir.join(format!("{i:02}.pdf")), pdf).unwrap();
+                made += 1;
+            }
+            None => no_letters.push(w.clone()),
+        }
+    }
+    eprintln!("WORD made {made} of {}, names that the font cannot write: {no_letters:?}", names.len());
+}
+
+fn word_variant(d: &[u8], name: &str, word: &str) -> Option<Vec<u8>> {
+    use std::collections::BTreeMap;
+    let mut doc = Document::load_mem(d).unwrap();
+    let pid = *doc.get_pages().get(&1).unwrap();
+    let mut ops = content::decode(&doc, pid).unwrap();
+    let res = doc.get_page_resources(pid).ok().and_then(|r| r.0.cloned()).unwrap_or_default();
+    let fonts = res.get(b"Font").ok().and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| o.as_dict().ok()).cloned().unwrap_or_default();
+    // code -> letter, code -> width and letter -> code of the font that stands
+    type Table = (bool, BTreeMap<u32, char>, BTreeMap<char, u32>, font::Font);
+    let table = |doc: &Document, n: &[u8]| -> Option<Table> {
+        let fd = fonts.get(n).ok().and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| o.as_dict().ok())?;
+        let f = font::Font::load(doc, fd)?;
+        let to: BTreeMap<u32, char> =
+            match fd.get(b"ToUnicode").ok().and_then(|o| doc.dereference(o).ok()).and_then(|(_, o)| o.as_stream().ok()).and_then(|s| s.decompressed_content().ok()) {
+                Some(text) => {
+                    let (map, _) = fontcut::parse_to_unicode(&String::from_utf8_lossy(&text)).ok()?;
+                    map.iter().filter_map(|(c, h)| (h.len() == 6).then(|| u32::from_str_radix(&h[1..5], 16).ok().and_then(char::from_u32)).flatten().map(|u| (*c, u))).collect()
+                }
+                None => {
+                    let enc = fd.get_font_encoding(doc).ok()?;
+                    (32..=255u32)
+                        .filter(|c| f.width(*c).is_some_and(|w| w > 0.0))
+                        .filter_map(|c| Document::decode_text(&enc, &[c as u8]).ok().and_then(|t| t.chars().next()).map(|u| (c, u)))
+                        .collect()
+                }
+            };
+        let from = to.iter().map(|(c, u)| (*u, *c)).collect();
+        Some((f.two_byte, to, from, f))
+    };
+    let (mut font, mut size, mut tm) = (None::<Table>, 0.0f64, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    let mut shift: Option<(f64, f64, f64)> = None;
+    for op in ops.iter_mut() {
+        let nums: Vec<f64> = op.operands.iter().filter_map(content::num).collect();
+        match op.operator.as_str() {
+            "Tf" => {
+                font = op.operands.first().and_then(|o| o.as_name().ok()).and_then(|n| table(&doc, n));
+                size = nums.last().copied().unwrap_or(0.0);
+            }
+            "Tm" if nums.len() == 6 => {
+                tm = [nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]];
+                if let Some((y, x, dx)) = shift {
+                    // what follows the name on its line moves with it
+                    if (tm[5] - y).abs() < 0.5 && tm[4] > x {
+                        op.operands[4] = Object::Real(tm[4] + dx);
+                    }
+                }
+            }
+            "Td" | "TD" if nums.len() == 2 => {
+                tm[4] += nums[0] * tm[0];
+                tm[5] += nums[1] * tm[3];
+            }
+            "Tj" | "TJ" if shift.is_none() => {
+                let Some((two, to, from, f)) = &font else { continue };
+                let step = if *two { 2 } else { 1 };
+                let arr = match op.operands.first() {
+                    Some(Object::Array(a)) => a.clone(),
+                    Some(o) => vec![o.clone()],
+                    None => continue,
+                };
+                let mut letters: Vec<(usize, usize, char, f64)> = Vec::new();
+                for (k, o) in arr.iter().enumerate() {
+                    if let Object::String(b, _) = o {
+                        for (j, c) in b.chunks(step).enumerate() {
+                            let code = c.iter().fold(0u32, |a, b| (a << 8) | *b as u32);
+                            letters.push((k, j * step, *to.get(&code).unwrap_or(&'\u{0}'), f.width(code).unwrap_or(0.0)));
+                        }
+                    }
+                }
+                let want: Vec<char> = name.chars().collect();
+                let Some(at) = (0..letters.len().saturating_sub(want.len() - 1)).find(|a| (0..want.len()).all(|k| letters[a + k].2 == want[k])) else { continue };
+                let end = at + want.len();
+                let codes: Vec<u32> = word.chars().map(|c| from.get(&c).copied()).collect::<Option<_>>()?;
+                let kerns = |a: usize, z: usize| arr[a + 1..z].iter().filter_map(content::num).sum::<f64>();
+                let old: f64 =
+                    letters[at..end].iter().map(|l| l.3).sum::<f64>() - if letters[at].0 < letters[end - 1].0 { kerns(letters[at].0, letters[end - 1].0 + 1) } else { 0.0 };
+                let new: f64 = codes.iter().map(|c| f.width(*c).unwrap_or(0.0)).sum();
+                let before: f64 = letters[..at].iter().map(|l| l.3).sum();
+                let mut bytes = Vec::new();
+                for c in &codes {
+                    bytes.extend(&c.to_be_bytes()[4 - step..]);
+                }
+                let (ka, ja) = (letters[at].0, letters[at].1);
+                let (kz, jz) = (letters[end - 1].0, letters[end - 1].1 + step);
+                let head = match &arr[ka] {
+                    Object::String(b, _) => b[..ja].to_vec(),
+                    _ => Vec::new(),
+                };
+                let tail = match &arr[kz] {
+                    Object::String(b, _) => b[jz..].to_vec(),
+                    _ => Vec::new(),
+                };
+                let mut a = arr[..ka].to_vec();
+                a.push(Object::String([head, bytes, tail].concat(), lopdf::StringFormat::Literal));
+                a.extend_from_slice(&arr[kz + 1..]);
+                op.operands = vec![Object::Array(a)];
+                op.operator = "TJ".into();
+                shift = Some((tm[5], tm[4] + before * size / 1000.0 * tm[0], (new - old) * size / 1000.0 * tm[0]));
+            }
+            _ => {}
+        }
+    }
+    shift?;
+    let bytes = lopdf::content::Content { operations: ops }.encode().ok()?;
+    let mut st = Stream::new(lopdf::Dictionary::new(), bytes);
+    let _ = st.compress();
+    let id = doc.add_object(Object::Stream(st));
+    doc.get_object_mut(pid).and_then(|p| p.as_dict_mut()).ok()?.set("Contents", Object::Reference(id));
+    let mut v = Vec::new();
+    doc.save_to(&mut v).ok()?;
+    Some(v)
 }
